@@ -14,6 +14,13 @@
     state: present
     update_cache: true
     install_weak_deps: false
+  register: _tools_install
+  # In --check mode epel-release is not really installed, so the packages that
+  # come from EPEL are "not available". That is expected in the preview, not an
+  # error; a real run installs EPEL first.
+  failed_when:
+    - _tools_install.failed | default(false)
+    - not (ansible_check_mode and (_epel_install | default({})).changed | default(false))
 
 - name: Install common CLI tools (non-RHEL)
   when: ansible_facts['os_family'] != "RedHat"
@@ -32,6 +39,23 @@
     group: root
     mode: "0644"
   when: common_tools_color_prompt | bool
+
+- name: Deploy the environment color of the prompt
+  ansible.builtin.template:
+    src: zz-0-prompt-env.sh.j2
+    dest: /etc/profile.d/zz-0-prompt-env.sh
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - common_tools_color_prompt | bool
+    - prompt_env | length > 0
+
+- name: Remove the environment color of the prompt when there is none
+  ansible.builtin.file:
+    path: /etc/profile.d/zz-0-prompt-env.sh
+    state: absent
+  when: not (common_tools_color_prompt | bool) or prompt_env | length == 0
 
 - name: Deploy system-wide shell defaults (editor, aliases)
   ansible.builtin.copy:

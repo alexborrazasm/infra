@@ -147,6 +147,9 @@ nothing to `source`. Copy `ansible/.env.example` and fill in:
 - `RESTIC_PASSWORD_CLOUD`, etc.: restic repository password of each host. Which
   variable a host uses is set in its `host_vars` (`backup_password_env`); there is
   no shared default. Keep a copy elsewhere.
+- `REST_PASSWORD_<REMOTE>_<HOST>` (e.g. `REST_PASSWORD_NAS_CLOUD`): password of
+  each host on each rest-server it copies backups to (letters, digits and
+  `. _ ~ -` only: it goes inside a URL).
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`: bot for notifications (optional).
 
 ## Backups
@@ -171,9 +174,38 @@ Verbose mode, enabled per host with `backup_notify_verbose: true` in
 the result. Without the credentials nothing is sent.
 
 Restores never overwrite live data: copy back what you need. The repository
-password is the `.env` variable named by `backup_password_env` in the host's `host_vars`: keep a copy in your password
-manager. The repository is on the same disk, so it covers mistakes and bad
-updates, not losing the server: copy it elsewhere (`restic copy`) for that.
+password is the `.env` variable named by `backup_password_env` in the host's
+`host_vars`: keep a copy in your password manager. Without it nothing can be
+restored.
+
+### Copies to a rest-server
+
+The local repository is on the same disk, so it covers mistakes and bad updates,
+not losing the server. For that, after the local backup each snapshot is copied
+(`restic copy`) to every restic [rest-server](https://github.com/restic/rest-server)
+listed in `backup_remotes` (in `group_vars/all.yml` for all hosts or in a host's
+`host_vars`):
+
+```yaml
+backup_remotes:
+  - name: nas                        # lowercase letters, digits, -
+    server: http://nas:8000          # no path; with accept_dns off, name it in tailscale_hosts
+```
+
+The rest-server should run with `--append-only --private-repos`: a compromised
+host can add backups but not delete them, and each host only sees `/<its name>/`.
+On the rest-server create the user (`htpasswd`, the inventory name unless the
+remote sets `user:`) with the password from `REST_PASSWORD_<REMOTE>_<HOST>`.
+Old snapshots there are pruned on the server side; the local repository is the
+one that applies the retention. The repository on the remote is created by
+Ansible on the first run, with the same chunking as the local one.
+
+The remotes share the repository password, and each copy that works sends its
+own Telegram message in verbose mode. A remote that fails does not stop the
+others, and it is retried (`backup_copy_attempts`); the run ends in an error and
+a failure message that names it. `docker-restore remote snapshots` and
+`docker-restore remote nas restore latest` read from a remote when this disk is
+gone. The URL (with the password) is in `/etc/restic/remote-<name>.env`, root only.
 
 ## Services (`docker/`)
 

@@ -1,5 +1,5 @@
 ---
-- name: Check the password variable is mapped for this host
+- name: Check the variables are mapped for this host
   ansible.builtin.assert:
     that: backup_password_env | length > 0
     fail_msg: >-
@@ -10,7 +10,23 @@
 - name: Check the repository password is set
   ansible.builtin.assert:
     that: backup_password | length > 0
-    fail_msg: "Set {{ backup_password_env }} in ansible/.env"
+    fail_msg: >-
+      Set {{ backup_password_env }} in ansible/.env and run with
+      `uv run --env-file .env ansible-playbook ...`
+    quiet: true
+
+- name: Check the remotes are well formed
+  vars:
+    _names: "{{ backup_remotes | map(attribute='name') | list }}"
+  ansible.builtin.assert:
+    that:
+      - backup_remotes | rejectattr('name', 'defined') | list | length == 0
+      - backup_remotes | rejectattr('server', 'defined') | list | length == 0
+      - _names | select('match', '^[a-z0-9-]+$') | list | length == _names | length
+      - _names | length == _names | unique | length
+    fail_msg: >-
+      Every entry of backup_remotes needs a `name` (lowercase letters, digits and
+      -, unique) and a `server`
     quiet: true
 
 - name: Install restic
@@ -39,7 +55,7 @@
     mode: "0600"
   no_log: true
 
-- name: Initialise the repository
+- name: Initialise the local repository
   ansible.builtin.command: restic init
   environment:
     RESTIC_REPOSITORY: "{{ backup_repo }}"
@@ -47,6 +63,37 @@
   args:
     creates: "{{ backup_repo }}/config"
 
+# --- Copies to the rest-servers --------------------------------------------------
+- name: Set up each remote
+  ansible.builtin.include_tasks: remote.yml
+  loop: "{{ backup_remotes }}"
+  loop_control:
+    loop_var: remote
+    label: "{{ remote.name }}"
+
+- name: Look for the files of remotes that are no longer listed
+  ansible.builtin.find:
+    paths: "{{ backup_remote_env_dir }}"
+    patterns: "remote-*.env"
+  register: _backup_remote_files
+
+- name: Remove the files of remotes that are no longer listed
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ _backup_remote_files.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: item.path | basename not in (backup_remotes | map(attribute='name') | map('regex_replace', '^(.*)$', 'remote-\\1.env') | list)
+
+- name: Remind that there is no remote
+  when: backup_remotes | length == 0
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }}: backups stay on this host. Add rest-servers to
+      backup_remotes to copy them elsewhere.
+
+# --- Scripts and timer ----------------------------------------------------------
 - name: Install the backup and restore scripts
   ansible.builtin.template:
     src: "{{ item }}.j2"
@@ -80,3 +127,4 @@
     name: docker-backup.timer
     enabled: true
     state: started
+  when: not ansible_check_mode

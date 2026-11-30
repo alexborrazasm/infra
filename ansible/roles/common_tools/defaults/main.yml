@@ -24,3 +24,12 @@ common_tools_packages_by_os_family:
 
 # Off on hosts that set their own PS1.
 common_tools_color_prompt: true
+
+# Colors user@host in the prompt by environment (the path keeps its own color).
+# Set prompt_env per host (prod, test...); empty = the default green (magenta for
+# root). Needs the color prompt.
+prompt_env: ""
+# ANSI foreground per environment; any other name is shown in white (37)
+common_tools_prompt_env_colors:
+  prod: "31"   # red
+  test: "33"   # yellow

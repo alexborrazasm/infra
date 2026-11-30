@@ -1,4 +1,5 @@
 ---
-# 0 means no swap. Only applied when no swap is active; changing the size
-# later requires removing /swapfile (swapoff + rm + fstab line) by hand.
+# Size of /swapfile in MB. 0 means no swap. If /swapfile exists with another
+# size, the role recreates it. Another swap already active (not /swapfile) is
+# never touched.
 swap_mb: 4096

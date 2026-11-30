@@ -15,6 +15,7 @@
         name: epel-release
         state: present
         install_weak_deps: false
+      register: _epel_install
 
     - name: Enable the CRB repository (required by many EPEL packages)
       ansible.builtin.command: /usr/bin/crb enable

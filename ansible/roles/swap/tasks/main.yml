@@ -1,16 +1,52 @@
 ---
-# AlmaLinux cloud images ship with zero swap. Gated on "no swap already
-# active" as a plain idempotency check.
-- name: Check for existing active swap
+# Keeps /swapfile at swap_mb. AlmaLinux cloud images ship with zero swap.
+#   - no swap yet                -> create it
+#   - /swapfile of another size  -> swapoff, recreate (swapoff fails, changing
+#                                   nothing, if RAM cannot hold what is swapped)
+#   - swap_mb: 0                 -> remove the /swapfile this role made
+#   - some other swap is active  -> left alone
+- name: Look at the active swap
   ansible.builtin.command: swapon --show=NAME --noheadings
-  register: _swap_check
+  register: _swap_active
   changed_when: false
   check_mode: false
 
-- name: Create and enable a swap file
+- name: Look at the swap file
+  ansible.builtin.stat:
+    path: /swapfile
+  register: _swapfile
+
+- name: Work out what to do
+  ansible.builtin.set_fact:
+    _swap_names: "{{ _swap_active.stdout_lines | map('trim') | list }}"
+    _swap_foreign: "{{ _swap_active.stdout_lines | map('trim') | reject('equalto', '/swapfile') | list | length > 0 }}"
+    _swap_wrong_size: "{{ _swapfile.stat.exists and (_swapfile.stat.size | int) != (swap_mb | int * 1048576) }}"
+
+- name: Remove the swap file when it has the wrong size or swap is off
   when:
-    - _swap_check.stdout | trim == ""
+    - not _swap_foreign
+    - _swap_wrong_size
+  block:
+    - name: Disable the swap file
+      ansible.builtin.command: swapoff /swapfile
+      when: "'/swapfile' in _swap_names"
+
+    - name: Delete the swap file
+      ansible.builtin.file:
+        path: /swapfile
+        state: absent
+
+    - name: Remove the swap file from fstab
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^/swapfile\s'
+        state: absent
+
+- name: Create and enable the swap file
+  when:
+    - not _swap_foreign
     - swap_mb | int > 0
+    - _swap_wrong_size or '/swapfile' not in _swap_names
   block:
     - name: Allocate the swap file
       ansible.builtin.command: "fallocate -l {{ swap_mb }}M /swapfile"
@@ -19,15 +55,17 @@
       register: _swap_alloc
 
     - name: Set swap file permissions
+      # In --check mode fallocate does not really run, so the file may not
+      # exist yet; the preview skips this instead of failing.
       ansible.builtin.file:
         path: /swapfile
         mode: "0600"
         owner: root
         group: root
+      when: not (ansible_check_mode and _swap_alloc is changed)
 
     - name: Format the swap file
       ansible.builtin.command: mkswap /swapfile
-      when: _swap_alloc is changed
 
     - name: Enable the swap file
       ansible.builtin.command: swapon /swapfile
@@ -35,4 +73,5 @@
     - name: Persist the swap file in fstab
       ansible.builtin.lineinfile:
         path: /etc/fstab
+        regexp: '^/swapfile\s'
         line: "/swapfile none swap sw 0 0"

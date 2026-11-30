@@ -6,12 +6,19 @@
     owner: root
     group: root
     mode: "0644"
+  register: _ts_repo
 
 - name: Install Tailscale
   ansible.builtin.dnf:
     name: tailscale
     state: present
     update_cache: true
+  register: _ts_install
+  # In --check mode the repo file is not really written, so the package is "not
+  # available". Expected in the preview, not an error.
+  failed_when:
+    - _ts_install.failed | default(false)
+    - not (ansible_check_mode and _ts_repo.changed | default(false))
 
 - name: Enable IP forwarding (needed for exit nodes and subnet routers)
   ansible.posix.sysctl:
@@ -35,6 +42,12 @@
     name: tailscaled
     enabled: true
     state: started
+  register: _ts_service
+  # In --check mode Tailscale is not really installed, so tailscaled.service does
+  # not exist yet. Expected in the preview, not an error.
+  failed_when:
+    - _ts_service.failed | default(false)
+    - not (ansible_check_mode and (_ts_repo.changed | default(false) or _ts_install.changed | default(false)))
 
 - name: Read the current Tailscale state
   ansible.builtin.command: tailscale status --json
@@ -77,6 +90,16 @@
     - _ts_prefs.rc == 0
     - ('0.0.0.0/0' in _ts_prefs.stdout) != (tailscale_exit_node | bool)
   ansible.builtin.command: "tailscale set --advertise-exit-node={{ tailscale_exit_node | lower }}"
+
+- name: Name tailnet nodes in /etc/hosts
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} ANSIBLE tailscale_hosts"
+    block: |
+      {% for name, ip in tailscale_hosts.items() %}
+      {{ ip }} {{ name }}
+      {% endfor %}
+    state: "{{ 'present' if tailscale_hosts | length > 0 else 'absent' }}"
 
 - name: Remind that the node has not joined
   when:

@@ -8,3 +8,12 @@ docker_after_tailscale: false
 # without sudo), and take them out when they are locked or removed. The group
 # is root-equivalent, but admins already have passwordless sudo.
 docker_add_admins: true
+
+# Private registry login for the docker user. Empty URL = no login. Use a
+# pull-only account made for servers, not a personal one. The password is never
+# in the repo: it is read from the environment variable named below, so run
+# with `uv run --env-file .env ansible-playbook ...` and put it in ansible/.env.
+docker_registry_url: ""
+docker_registry_user: ""
+docker_registry_password_env: DOCKER_REGISTRY_PASSWORD
+docker_registry_password: "{{ lookup('ansible.builtin.env', docker_registry_password_env) }}"

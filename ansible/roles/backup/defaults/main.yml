@@ -1,35 +1,75 @@
 ---
-# Where the restic repository lives. Same disk as the data: it covers
-# mistakes and bad updates, not losing the disk. Point it at another volume
-# if the provider offers one.
+# Nightly restic backup to a LOCAL repository, then `restic copy` of the new
+# snapshots to every restic rest-server in backup_remotes (each running with
+# --append-only, one repository per machine). With no remotes the backups just
+# stay local.
+#
+# Pruning happens on the local repository. The rest-servers are append-only, so a
+# compromised host cannot delete its remote backups, and old snapshots there are
+# pruned on the server side.
+
+# Local repository. Same disk as the data unless you point it elsewhere: it
+# covers mistakes and bad updates; the copies cover losing the VM.
 backup_repo: /srv/backup/restic
 
-# What to back up. Every stack under it is stopped during the backup.
-backup_source: /srv/docker
+# Where to mirror the backups. Usually set once in group_vars/all.yml:
+#
+#   backup_remotes:
+#     - name: backups-a                  # required, unique: lowercase letters, digits, -
+#       server: https://backups-a.example.com   # required, no trailing path
+#     - name: backups-b
+#       server: https://backups-b.example.com
+#       user: other-name                 # optional, default: the inventory name
+#       password_env: MY_OWN_VARIABLE    # optional, see below
+#
+# On each rest-server the user must exist (htpasswd) and, with --private-repos,
+# the repository is /<user>/. The password never goes in the repo: it is read
+# from an environment variable (ansible/.env), by default named
+#   REST_PASSWORD_<NAME>_<HOST>      e.g. REST_PASSWORD_BACKUPS_A_INTERNAL_TOOLS_PROD
+# (upper case, - turned into _). Letters, digits and . _ ~ - only: it goes inside
+# a URL, unencoded (openssl rand -hex 24).
+backup_remotes: []
 
-# Folders under backup_source that are not worth keeping (logs).
-backup_exclude:
-  - "/srv/docker/*/log"
-
-# Every night at this time (systemd OnCalendar, with its own timezone).
-# Override per host in inventory/host_vars/<host>.yml to stagger them.
-backup_time: "05:00:00"
-backup_timezone: Europe/Madrid
-
-# Telegram: failures and low disk space always notify. Verbose mode also sends
-# a message after every successful backup. Set it per host.
-backup_notify_verbose: false
-backup_disk_warn_percent: 80
-
-backup_keep_daily: 7
-backup_keep_weekly: 4
-backup_keep_monthly: 6
-
-# Repository password. Name of the variable in ansible/.env that holds it, set
-# per host in inventory/host_vars/<host>.yml (no default, on purpose):
-#   backup_password_env: RESTIC_PASSWORD_CLOUD
-# Keep a copy in your password manager: without it the backups cannot be
+# Encryption password of the restic repositories (the local one and all its
+# remote copies share it). Name of the variable in ansible/.env that holds it, set per
+# host. Keep a copy in your password manager: without it the backups cannot be
 # restored.
 backup_password_env: ""
 backup_password: "{{ lookup('ansible.builtin.env', backup_password_env) if backup_password_env | length > 0 else '' }}"
 backup_password_file: /etc/restic/password
+
+# Root-only files remote-<name>.env with each remote's URL (it carries the rest
+# password) go here
+backup_remote_env_dir: /etc/restic
+
+# Compose stacks live here; every stack under it is stopped during the backup
+backup_stacks_dir: /srv/docker
+
+# What to back up. Add the registry data disk per host if it should be included.
+backup_sources:
+  - /srv/docker
+
+# Folders not worth keeping (logs).
+backup_exclude:
+  - "/srv/docker/*/log"
+
+# Every night at this time (systemd OnCalendar, with its own timezone).
+# Override per host to stagger them.
+backup_time: "05:00:00"
+backup_timezone: Europe/Madrid
+
+# Telegram: a failure and low disk space always notify. Verbose mode also sends
+# a message after every successful backup. Set it per host.
+backup_notify_verbose: false
+backup_disk_warn_percent: 80
+
+# The copy to each remote is tried this many times before the remote counts as failed.
+# The wait after the first failure is backup_copy_wait seconds, and it doubles after each
+# one (30, 60, 120...)
+backup_copy_attempts: 3
+backup_copy_wait: 30
+
+# Retention of the local repository
+backup_keep_daily: 7
+backup_keep_weekly: 4
+backup_keep_monthly: 6

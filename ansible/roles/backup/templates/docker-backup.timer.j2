@@ -1,5 +1,5 @@
 [Unit]
-Description=Nightly restic backup of {{ backup_source }}
+Description=Nightly restic backup of {{ backup_sources | join(', ') }}
 
 [Timer]
 OnCalendar=*-*-* {{ backup_time }} {{ backup_timezone }}

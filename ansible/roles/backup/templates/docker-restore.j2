@@ -3,7 +3,13 @@
 # the live data: copy back what you need.
 #   docker-restore snapshots
 #   docker-restore restore [snapshot] [path]    snapshot: id or "latest" (default)
-#                                               path: e.g. {{ backup_source }}/vaultwarden
+#                                               path: e.g. {{ backup_stacks_dir }}/vaultwarden
+{% if backup_remotes | length > 0 %}
+# Add `remote [name]` first to use a copy on a rest-server instead of the local
+# repository (for when this disk is gone). Remotes: {{ backup_remotes | map(attribute='name') | join(', ') }}
+#   docker-restore remote snapshots
+#   docker-restore remote {{ backup_remotes[0].name }} restore latest
+{% endif %}
 set -euo pipefail
 
 [ "$(id -u)" = 0 ] || { echo "run it with sudo" >&2; exit 1; }
@@ -12,6 +18,19 @@ export RESTIC_REPOSITORY="{{ backup_repo }}"
 export RESTIC_PASSWORD_FILE="{{ backup_password_file }}"
 # systemd services have no $HOME, so restic needs an explicit cache dir
 export RESTIC_CACHE_DIR="/var/cache/restic"
+{% if backup_remotes | length > 0 %}
+
+if [ "${1:-}" = remote ]; then
+  shift
+  name="{{ backup_remotes[0].name }}"
+  for r in {{ backup_remotes | map(attribute='name') | join(' ') }}; do
+    if [ "${1:-}" = "$r" ]; then name="$r"; shift; fi
+  done
+  set -a
+  . "{{ backup_remote_env_dir }}/remote-$name.env"
+  set +a
+fi
+{% endif %}
 
 case "${1:-}" in
   snapshots)
@@ -29,7 +48,7 @@ case "${1:-}" in
     echo "restored to $target"
     ;;
   *)
-    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,{{ 10 if backup_remotes | length > 0 else 6 }}p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 1
     ;;
 esac

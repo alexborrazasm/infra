@@ -15,3 +15,14 @@ backup_notify_verbose: true
 # Containers here publish ports on the tailnet IP (AdGuard DNS), so Docker must
 # start after tailscaled
 docker_after_tailscale: true
+
+# MagicDNS is off on this host, so name the tailnet nodes it needs by hand
+tailscale_hosts:
+  nas: 100.64.0.6
+
+# Copy every night's snapshots to the NAS rest-server (append-only, reached over
+# the tailnet). The rest-server user is `cloud` (the inventory name) and its
+# password is REST_PASSWORD_NAS_CLOUD in ansible/.env.
+backup_remotes:
+  - name: nas
+    server: http://nas:8000

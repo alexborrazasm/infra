@@ -1,0 +1,95 @@
+---
+# EXAMPLE of a host with every per-host variable. It is not loaded unless a host
+# called `example` exists: copy it to host_vars/<inventory name>.yml, keep what
+# the host needs and delete the rest.
+#
+# Every value shown is the role's default. Uncommented lines are the ones a host
+# has to set; the commented ones only when it differs. Defaults live in
+# roles/<role>/defaults/main.yml, where each variable is explained.
+#
+# Settings for several hosts (admins, admin_access, backup_remotes...) go in
+# group_vars/all.yml or in a group's file; any of them can also be set here.
+
+# --- Connection ---------------------------------------------------------------
+# Name or IP Ansible connects to (the tailnet name once the host has joined)
+ansible_host: example
+
+# --- Tailscale / Headscale ----------------------------------------------------
+# Offer this host as an exit node (the route still has to be approved in Headscale)
+# tailscale_exit_node: false
+#
+# Let the tailnet DNS rewrite resolv.conf. Leave it off on the host that runs
+# Headscale or AdGuard: it must resolve without them.
+# tailscale_accept_dns: false
+#
+# Names for tailnet nodes, written to /etc/hosts (needed when accept_dns is off)
+# tailscale_hosts:
+#   nas: 100.64.0.6
+#
+# Interface tuned for UDP GRO on exit nodes (default: the one with the default route)
+# tailscale_gro_interface: eth0
+
+# --- Docker -------------------------------------------------------------------
+# Start Docker after tailscaled: needed when containers publish ports on the
+# tailnet IP
+# docker_after_tailscale: false
+#
+# Add this host's admins to the docker group (and take locked ones out)
+# docker_add_admins: true
+#
+# Login of the docker user to a private registry (empty URL = none). The
+# password is the variable named below in ansible/.env; use a pull-only account.
+# docker_registry_url: registry.example.com
+# docker_registry_user: pull-bot
+# docker_registry_password_env: DOCKER_REGISTRY_PASSWORD
+
+# --- Backups ------------------------------------------------------------------
+# Variable in ansible/.env that holds this host's restic password. No default:
+# every host has its own.
+backup_password_env: RESTIC_PASSWORD_EXAMPLE
+
+# Nightly time (systemd OnCalendar); stagger it across hosts
+# backup_time: "05:00:00"
+# backup_timezone: Europe/Madrid
+#
+# Also send a Telegram message after every successful backup
+# backup_notify_verbose: false
+# backup_disk_warn_percent: 80
+#
+# What is backed up and where the local repository is
+# backup_sources:
+#   - /srv/docker
+# backup_exclude:
+#   - "/srv/docker/*/log"
+# backup_stacks_dir: /srv/docker      # stacks stopped during the backup
+# backup_repo: /srv/backup/restic
+#
+# Retention of the local repository
+# backup_keep_daily: 7
+# backup_keep_weekly: 4
+# backup_keep_monthly: 6
+#
+# Copies to restic rest-servers. The password of each one is
+# REST_PASSWORD_<NAME>_<HOST> in ansible/.env (upper case); `user` is the
+# inventory name by default; `password_env` renames that variable.
+# backup_remotes:
+#   - name: nas
+#     server: http://nas:8000
+#     # user: example
+#     # password_env: MY_OWN_VARIABLE
+# backup_copy_attempts: 3
+# backup_copy_wait: 30              # seconds; doubles after each failure
+
+# --- Telegram -----------------------------------------------------------------
+# The bot is in ansible/.env (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)
+# telegram_timezone: Europe/Madrid
+
+# --- System -------------------------------------------------------------------
+# Size of /swapfile in MB; 0 = none. A different size recreates the file.
+# swap_mb: 4096
+#
+# common_tools_color_prompt: true
+# Colors user@host in the prompt: prod red, test yellow, any other name white,
+# empty = the default green
+# prompt_env: prod
+# common_tools_packages: [...]      # replaces the whole list; see the role

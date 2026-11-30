@@ -1,6 +1,7 @@
 [Unit]
-Description=Nightly restic backup of {{ backup_source }}
-After=docker.service
+Description=Nightly restic backup of {{ backup_sources | join(', ') }}
+Wants=network-online.target
+After=docker.service network-online.target
 Requires=docker.service
 
 [Service]

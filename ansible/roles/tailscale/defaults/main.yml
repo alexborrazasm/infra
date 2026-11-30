@@ -12,6 +12,11 @@ tailscale_authkey: "{{ lookup('ansible.builtin.env', 'TS_AUTHKEY') }}"
 # itself runs here, so the host must resolve its own domain without it.
 tailscale_accept_dns: false
 
+# Names for tailnet nodes, written to /etc/hosts. With accept_dns off MagicDNS
+# names do not resolve here, so give the ones this host uses (a backup server,
+# say) a name by hand: {nas: 100.64.0.6}. Empty removes the block.
+tailscale_hosts: {}
+
 # Offer this host as an exit node (needs IP forwarding, set below, and the
 # route approved in Headscale).
 tailscale_exit_node: false

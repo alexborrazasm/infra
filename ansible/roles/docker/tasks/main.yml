@@ -14,6 +14,7 @@
     name: docker
     gid: 900
     system: true
+  register: _docker_group
 
 - name: Add the Docker CE repository
   ansible.builtin.get_url:
@@ -22,6 +23,7 @@
     owner: root
     group: root
     mode: "0644"
+  register: _docker_repo
 
 - name: Install Docker
   ansible.builtin.dnf:
@@ -33,6 +35,12 @@
       - docker-compose-plugin
     state: present
     update_cache: true
+  register: _docker_install
+  # In --check mode the repo file is not really written, so its packages are
+  # "not available". Expected in the preview, not an error.
+  failed_when:
+    - _docker_install.failed | default(false)
+    - not (ansible_check_mode and _docker_repo.changed | default(false))
 
 - name: Check whether the netfilter addrtype module is present
   # Some AlmaLinux cloud images miss kernel-modules-extra - Docker's bridge
@@ -104,6 +112,12 @@
     name: docker
     enabled: true
     state: started
+  register: _docker_service
+  # In --check mode Docker is not really installed, so docker.service does not
+  # exist yet. Expected in the preview, not an error.
+  failed_when:
+    - _docker_service.failed | default(false)
+    - not (ansible_check_mode and (_docker_repo.changed | default(false) or _docker_install.changed | default(false)))
 
 - name: Create the docker service user
   # Same UID:GID (900:900) on every docker host. Owns every compose stack.
@@ -155,6 +169,8 @@
   when:
     - docker_add_admins | bool
     - item.name in ansible_facts['getent_passwd']
+    # In --check mode the group is not really created, so it does not exist yet.
+    - not (ansible_check_mode and _docker_group is changed)
 
 - name: Take the locked admins out of the docker group
   # gpasswd exits 3 when the user was not a member
@@ -169,4 +185,46 @@
     - docker_add_admins | bool
     - item.name in ansible_facts['getent_passwd']
     - item.name in (ansible_facts['getent_group']['docker'][2] | split(','))
+
+# Login to the private registry, as the docker user (it owns the stacks, so its
+# ~/.docker/config.json is the one `docker compose pull` uses).
+- name: Log the docker user in to the private registry
+  when: docker_registry_url | length > 0
+  block:
+    - name: Check the registry credentials are set
+      ansible.builtin.assert:
+        that:
+          - docker_registry_user | length > 0
+          - docker_registry_password | length > 0
+        fail_msg: >-
+          docker_registry_url is set, but the user or the password is empty. The
+          password comes from the {{ docker_registry_password_env }} environment
+          variable: run with `uv run --env-file .env ansible-playbook ...`.
+        quiet: true
+
+    - name: Read the docker user's registry logins
+      ansible.builtin.slurp:
+        src: /srv/docker/.docker/config.json
+      register: _docker_config
+      failed_when: false
+      no_log: true
+
+    - name: Work out whether that login is already in place
+      # Without a credential helper, docker stores base64(user:password) in
+      # config.json. Comparing it also catches a rotated password.
+      ansible.builtin.set_fact:
+        _docker_registry_logged_in: >-
+          {{ (_docker_config.content | default('e30=') | b64decode | from_json)
+             .get('auths', {}).get(docker_registry_url, {}).get('auth', '')
+             == ((docker_registry_user ~ ':' ~ docker_registry_password) | b64encode) }}
+      no_log: true
+
+    - name: Log in to the registry
+      # The password goes through stdin, never on the command line.
+      ansible.builtin.command: "docker login {{ docker_registry_url }} -u {{ docker_registry_user }} --password-stdin"
+      args:
+        stdin: "{{ docker_registry_password }}"
+      become_user: docker
+      when: not _docker_registry_logged_in
+      no_log: true
 

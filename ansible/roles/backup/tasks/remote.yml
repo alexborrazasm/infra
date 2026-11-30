@@ -1,0 +1,95 @@
+---
+# One entry of backup_remotes, in the variable `remote`.
+- name: Work out the user and the password variable of this remote
+  ansible.builtin.set_fact:
+    _remote_user: "{{ remote.user | default(inventory_hostname) }}"
+    _remote_pass_env: >-
+      {{ remote.password_env | default('REST_PASSWORD_' ~ (remote.name | upper | replace('-', '_'))
+         ~ '_' ~ (inventory_hostname | upper | replace('-', '_'))) }}
+    _remote_env_file: "{{ backup_remote_env_dir }}/remote-{{ remote.name }}.env"
+
+- name: Read the password of this remote
+  ansible.builtin.set_fact:
+    _remote_pass: "{{ lookup('ansible.builtin.env', _remote_pass_env) }}"
+  no_log: true
+
+- name: Check the password of this remote is set
+  ansible.builtin.assert:
+    that: _remote_pass | length > 0
+    fail_msg: >-
+      Remote {{ remote.name }}: {{ _remote_pass_env }} is empty or missing. Put it
+      in ansible/.env and run with `uv run --env-file .env ansible-playbook ...`
+    quiet: true
+  no_log: true
+
+- name: Check the user and password can go in a URL as they are
+  ansible.builtin.assert:
+    that:
+      - _remote_user is match('^[A-Za-z0-9._~-]+$')
+      - _remote_pass is match('^[A-Za-z0-9._~-]+$')
+    fail_msg: >-
+      Remote {{ remote.name }}: the user ({{ _remote_user }}) and the password go
+      inside a URL, so they may only have letters, digits and . _ ~ -
+      (openssl rand -hex 24)
+    quiet: true
+  no_log: true
+
+- name: Check the server of this remote has a scheme
+  ansible.builtin.assert:
+    that: remote.server is match('^https?://[^/]+')
+    fail_msg: >-
+      Remote {{ remote.name }}: server must look like http://host:8000 or
+      https://host (with http:// or https://, no path): {{ remote.server }}
+    quiet: true
+
+- name: Build the repository URL of this remote
+  # rest:<scheme>://<user>:<password>@<host[:port]>/<user>
+  vars:
+    _base: "{{ remote.server | regex_replace('/+$', '') }}"
+  ansible.builtin.set_fact:
+    _remote_repo: "rest:{{ _base.split('://')[0] }}://{{ _remote_user }}:{{ _remote_pass }}@{{ _base.split('://', 1)[1] }}/{{ _remote_user }}"
+  no_log: true
+
+- name: Store the repository URL of this remote
+  ansible.builtin.copy:
+    content: "RESTIC_REPOSITORY=\"{{ _remote_repo }}\"\n"
+    dest: "{{ _remote_env_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Look for the repository on this remote
+  # Credentials come from the file, so nothing secret is on the command line.
+  # restic hides the password of the URL in its own messages. `timeout`: restic
+  # retries an unreachable server for minutes, which looks like a hang.
+  ansible.builtin.shell: set -a; . {{ _remote_env_file }}; export RESTIC_PASSWORD_FILE={{ backup_password_file }}; timeout 60 restic cat config
+  args:
+    executable: /bin/bash
+  register: _remote_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check the server of this remote answers
+  # 124 is the exit code of `timeout`
+  ansible.builtin.assert:
+    that: _remote_check.rc != 124
+    fail_msg: >-
+      Remote {{ remote.name }}: no answer from {{ remote.server }} in 60 seconds.
+      Check from this host that the name resolves and the port is open:
+      getent hosts <host>; curl -m 5 -sI {{ remote.server }}/
+    quiet: true
+
+- name: Initialise the repository on this remote
+  # --copy-chunker-params: same chunking as the local repository, so the copy
+  # deduplicates properly. A server that answers but refuses (wrong password,
+  # unknown user) also lands here and fails with its own error.
+  ansible.builtin.shell: >-
+    set -a; . {{ _remote_env_file }}; export RESTIC_PASSWORD_FILE={{ backup_password_file }};
+    timeout 120 restic init --from-repo {{ backup_repo }} --from-password-file {{ backup_password_file }} --copy-chunker-params
+  args:
+    executable: /bin/bash
+  when:
+    - _remote_check.rc != 0
+    - not ansible_check_mode

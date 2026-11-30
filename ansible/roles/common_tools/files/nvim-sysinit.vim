@@ -10,7 +10,8 @@ vim.o.termguicolors = true
 vim.g.mapleader = " "
 
 -- Clipboard over SSH: built-in OSC52 provider (Neovim 0.10+), no plugin needed.
-vim.o.clipboard = "unnamedplus"
+-- Plain y/p stay inside Neovim (no `clipboard = unnamedplus`); only the
+-- <leader>y / gy mappings below copy to the host's clipboard.
 vim.g.clipboard = {
   name = "OSC 52",
   copy = {

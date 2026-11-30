@@ -3,6 +3,7 @@
   ansible.builtin.dnf:
     name: dnf-automatic
     state: present
+  register: _dnf_automatic_install
 
 - name: Configure dnf-automatic
   # security only: safe for unattended runs. Use "default" to install
@@ -23,3 +24,9 @@
     name: dnf-automatic.timer
     enabled: true
     state: started
+  register: _dnf_automatic_timer
+  # In --check mode the package is not really installed, so its timer unit does
+  # not exist yet. That is expected in the preview, not an error.
+  failed_when:
+    - _dnf_automatic_timer.failed | default(false)
+    - not (ansible_check_mode and _dnf_automatic_install.changed | default(false))

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nightly restic backup of {{ backup_source }}.
+# Nightly restic backup to the local repository {{ backup_repo }}{{ ', then a copy of the new snapshots to ' ~ (backup_remotes | map(attribute='name') | join(', ')) if backup_remotes | length > 0 }}.
 # Stops every compose stack, backs up, starts them again (also if the backup
 # fails). Compose starts services in dependency order.
 #   docker-backup     always stops the stacks: databases are only consistent
@@ -15,7 +15,7 @@ export RESTIC_REPOSITORY="{{ backup_repo }}"
 export RESTIC_PASSWORD_FILE="{{ backup_password_file }}"
 # systemd services have no $HOME, so restic needs an explicit cache dir
 export RESTIC_CACHE_DIR="/var/cache/restic"
-SRC="{{ backup_source }}"
+STACKS="{{ backup_stacks_dir }}"
 verbose={{ 1 if backup_notify_verbose | bool else 0 }}
 
 # Keep a copy of the output: the failure message quotes the last error.
@@ -64,7 +64,7 @@ trap finish EXIT
 exec 9>/run/docker-backup.lock
 flock -n 9 || { echo "another backup is running"; exit 1; }
 
-for f in "$SRC"/*/compose.yml "$SRC"/*/compose.yaml; do
+for f in "$STACKS"/*/compose.yml "$STACKS"/*/compose.yaml "$STACKS"/*/docker-compose.yml "$STACKS"/*/docker-compose.yaml; do
   [ -f "$f" ] || continue
   d="$(dirname "$f")"
   svcs="$(compose "$d" ps --status running --services | tr '\n' ' ')"
@@ -81,12 +81,12 @@ for d in "${!running[@]}"; do
   compose "$d" stop -t 30 >/dev/null
 done
 
-echo "backing up $SRC"
+echo "backing up"
 restic backup --one-file-system --compression auto --tag docker \
 {% for e in backup_exclude %}
   --exclude "{{ e }}" \
 {% endfor %}
-  "$SRC"
+  {{ backup_sources | map('quote') | join(' ') }}
 
 start_all
 
@@ -98,6 +98,8 @@ read -r used avail < <(df --output=pcent,avail -h "{{ backup_repo }}" | awk 'NR=
 if [ "$used" -ge {{ backup_disk_warn_percent }} ]; then
   notify "⚠️ Low Disk Space" "$(printf 'Disk: %s%% used, %s free\nThreshold: {{ backup_disk_warn_percent }}%%' "$used" "$avail")" >/dev/null
 fi
+
+# The local backup is done: say so now, before the copies.
 if [ "$verbose" = 1 ]; then
   data="$(restic stats latest --mode restore-size --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["total_size"])' | numfmt --to=iec-i --suffix=B)"
   count="$(restic snapshots --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
@@ -105,9 +107,55 @@ if [ "$verbose" = 1 ]; then
   word=snapshots; [ "$count" = 1 ] && word=snapshot
   summary="$(printf 'Data: %s\nRepository: %s (%s %s)\nDisk: %s%% used, %s free\nDuration: %ss' "$data" "$repo" "$count" "$word" "$used" "$avail" "$SECONDS")"
   if [ -n "$msg_id" ]; then
-    notify --edit "$msg_id" "✅ Backup Successful" "$summary" >/dev/null
+    notify --edit "$msg_id" "✅ {{ 'Local backup OK' if backup_remotes | length > 0 else 'Backup Successful' }}" "$summary" >/dev/null
   else
-    notify "✅ Backup Successful" "$summary" >/dev/null
+    notify "✅ {{ 'Local backup OK' if backup_remotes | length > 0 else 'Backup Successful' }}" "$summary" >/dev/null
   fi
 fi
+# Keep this result: a later failure must not delete it (finish() deletes msg_id)
+msg_id=""
+{% if backup_remotes | length > 0 %}
+
+# The rest-servers are append-only: copy only adds, and snapshots that are
+# already there are skipped. Each copy that works is announced on its own. A
+# remote that fails does not stop the others; the run fails at the end, listing
+# them. The local backup above is already done.
+copy_failed=()
+
+# The stacks were just started and a service the connection depends on (a Headscale
+# on this host, say) may still be coming up: try again a few times before giving up,
+# waiting twice as long after each failure
+copy_with_retries() {
+  local attempt=1 wait={{ backup_copy_wait }}
+  until (
+    set -a
+    . "$1"
+    set +a
+    export RESTIC_FROM_REPOSITORY="{{ backup_repo }}"
+    export RESTIC_FROM_PASSWORD_FILE="{{ backup_password_file }}"
+    restic copy
+  ); do
+    [ "$attempt" -lt {{ backup_copy_attempts }} ] || return 1
+    echo "copy failed (attempt $attempt of {{ backup_copy_attempts }}), trying again in ${wait}s"
+    sleep "$wait"
+    attempt=$((attempt + 1))
+    wait=$((wait * 2))
+  done
+}
+{% for r in backup_remotes %}
+echo "copying to {{ r.name }}"
+copy_start=$SECONDS
+if copy_with_retries "{{ backup_remote_env_dir }}/remote-{{ r.name }}.env"; then
+  if [ "$verbose" = 1 ]; then
+    notify "✅ Copied to {{ r.name }}" "$(printf 'Duration: %ss' "$((SECONDS - copy_start))")" >/dev/null
+  fi
+else
+  copy_failed+=("{{ r.name }}")
+fi
+{% endfor %}
+if [ -n "${copy_failed[*]-}" ]; then
+  echo "copy failed to: ${copy_failed[*]}" >&2
+  exit 1
+fi
+{% endif %}
 echo "done"
