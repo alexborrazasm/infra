@@ -228,5 +228,6 @@ docker compose up -d
   The folders are kept with `.gitkeep`.
 - Update with `docker compose pull && docker compose up -d`. Avoid `down` on
   Headscale: it briefly cuts the tailnet.
+- `rest-server/` receives the backup copies of the other hosts (see Backups).
 - Helper scripts live next to each compose (`caddy-reload.sh`, `mqtt-passwd.sh`,
   `gen-admin-token.sh`, `headscale-apikey.sh`).

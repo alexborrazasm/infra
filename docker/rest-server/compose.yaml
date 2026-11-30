@@ -1,0 +1,18 @@
+services:
+  rest-server:
+    image: restic/rest-server:latest
+    container_name: restic-rest-server
+    environment:
+      # --append-only: clients can add backups but not delete or overwrite them.
+      #   A compromised host cannot wipe the copies it already sent; pruning old
+      #   snapshots is done by whoever has direct access to the data folder.
+      # --private-repos: each user only reaches its own repository, /<user>/.
+      OPTIONS: '--private-repos --append-only'
+    ports:
+      - '8000:8000'
+    restart: unless-stopped
+    user: '900:900'
+    volumes:
+      # Users are listed in /data/.htpasswd (htpasswd -B); each one's
+      # repository is /data/<user>/
+      - /mnt/ssd/restic:/data
