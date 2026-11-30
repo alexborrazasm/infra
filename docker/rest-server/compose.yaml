@@ -9,7 +9,8 @@ services:
       # --private-repos: each user only reaches its own repository, /<user>/.
       OPTIONS: '--private-repos --append-only'
     ports:
-      - '8000:8000'
+      # Only on the Tailscale IP of the host
+      - '100.64.0.x:8000:8000'
     restart: unless-stopped
     user: '900:900'
     volumes:
