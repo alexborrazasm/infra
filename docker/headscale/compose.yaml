@@ -4,17 +4,22 @@ services:
     container_name: headscale
     user: 900:900
     labels:
-      # This label is absolutely necessary to help Headplane find Headscale.
+      # Required so Headplane can find the Headscale container
       me.tale.headplane.target: headscale
     volumes:
       - './back/config:/etc/headscale'
       - './back/data/lib:/var/lib/headscale'
       - './back/data/run:/var/run/headscale'
-      - './back/config/dns_records.json:/etc/headscale/dns_records.json'
 
     command: serve
     ports:
+      # Embedded DERP STUN server
       - "3478:3478/udp"
+    # Runs as non-root on a high port, so it needs no capabilities.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - web
     restart: unless-stopped
@@ -23,28 +28,32 @@ services:
     image: ghcr.io/tale/headplane:latest
     container_name: headplane
     user: 900:900
-    environment:
-      - DOCKER_API_VERSION=1.44
     volumes:
-      - './front/config/config.yaml:/etc/headplane/config.yaml'
-      - './back/config/config.yaml:/etc/headscale/config.yaml'
+      - './front/config:/etc/headplane'
       - './front/data:/var/lib/headplane'
-      - './back/config/dns_records.json:/etc/headscale/dns_records.json'
+      - './back/config:/etc/headscale'
     depends_on:
       - headscale
       - socket-proxy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - web
       - socket
     restart: unless-stopped
 
-  # Only container with the Docker socket. Headplane talks to it over TCP
-  # (integration.docker.socket: tcp://socket-proxy:2375). Allowed: list
-  # containers and restart one, nothing else (no create/exec/inspect).
+  # The ONLY container that touches the Docker socket. Headplane talks to it over
+  # TCP (integration.docker.socket: tcp://socket-proxy:2375). Allowed: list
+  # containers and restart one. Nothing else (no create/exec/inspect).
+  # Note: the restart rule matches any container, not just Headscale, because
+  # Headplane addresses containers by ID and this proxy cannot filter by name.
   socket-proxy:
     image: wollomatic/socket-proxy:1
     container_name: headscale-socket-proxy
-    # 65534 = nobody, 900 = docker group (can read the socket)
+    # 65534 = nobody; 900 = docker group, so the proxy can read the socket.
+    # Check the GID on the host: stat -c '%g' /var/run/docker.sock
     user: 65534:900
     read_only: true
     cap_drop:
@@ -53,10 +62,15 @@ services:
       - no-new-privileges:true
     command:
       - '-listenip=0.0.0.0'
+      # Only accept connections from the headplane container (resolved by name)
       - '-allowfrom=headplane'
+      # GET: list containers and API version
       - '-allowGET=(/v[0-9.]+)?/(containers/json|version)'
+      # POST: restart a container
       - '-allowPOST=(/v[0-9.]+)?/containers/[a-zA-Z0-9_.-]+/restart'
     volumes:
+      # ":ro" is cosmetic for a socket (a read-only socket still accepts writes);
+      # the real protection is the request filtering above.
       - '/var/run/docker.sock:/var/run/docker.sock:ro'
     networks:
       - socket
@@ -65,6 +79,6 @@ services:
 networks:
   web:
     external: true
-  # No route out: only headplane and socket-proxy are on it.
+  # No route out: only headplane and socket-proxy are attached to it.
   socket:
     internal: true
