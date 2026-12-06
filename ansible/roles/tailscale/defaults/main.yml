@@ -8,12 +8,13 @@ tailscale_login_server: "{{ lookup('ansible.builtin.env', 'TS_LOGIN_SERVER') }}"
 #   TS_AUTHKEY=hskey-auth-...
 tailscale_authkey: "{{ lookup('ansible.builtin.env', 'TS_AUTHKEY') }}"
 
-# Don't let the tailnet DNS rewrite the server's resolv.conf. Headscale
-# itself runs here, so the host must resolve its own domain without it.
-tailscale_accept_dns: false
+# Use the tailnet DNS (MagicDNS names) on the host. It needs DNS configured in
+# Headscale. Set it to false on a host whose resolv.conf must not be rewritten: one
+# that runs Headscale or AdGuard itself must resolve without them (see cloud).
+tailscale_accept_dns: true
 
 # Names for tailnet nodes, written to /etc/hosts. With accept_dns off MagicDNS
-# names do not resolve here, so give the ones this host uses (a backup server,
+# names do not resolve on the host, so give the ones this host uses (a backup server,
 # say) a name by hand: {nas: 100.64.0.6}. Empty removes the block.
 tailscale_hosts: {}
 

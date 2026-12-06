@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Managed by Ansible (role auto_updates). Reports on Telegram when this host needs a
+# reboot to finish applying updates: a new kernel, glibc, systemd... anything that
+# only takes effect after one. `dnf needs-restarting -r` decides (exit 0: nothing to
+# do, 1: reboot needed). It never reboots and a failure here never fails the unit.
+set -u
+
+report="$(dnf -q needs-restarting -r 2>&1)"
+rc=$?
+
+case "$rc" in
+  0)
+    echo "no reboot needed"
+    ;;
+  1)
+    echo "reboot needed"
+    # The summary goes inside an HTML <pre>: escape & < >
+    detail="$(printf '%s\n' "$report" | head -n 8 | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')"
+    /usr/local/bin/notify-telegram "🔄 Reboot Needed" "$detail" >/dev/null || true
+    ;;
+  *)
+    echo "could not tell whether a reboot is needed (dnf exit code $rc)" >&2
+    ;;
+esac
+exit 0

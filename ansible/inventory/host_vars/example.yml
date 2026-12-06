@@ -18,9 +18,9 @@ ansible_host: example
 # Offer this host as an exit node (the route still has to be approved in Headscale)
 # tailscale_exit_node: false
 #
-# Let the tailnet DNS rewrite resolv.conf. Leave it off on the host that runs
+# Use the tailnet DNS (MagicDNS) on the host. Turn it off on the host that runs
 # Headscale or AdGuard: it must resolve without them.
-# tailscale_accept_dns: false
+# tailscale_accept_dns: true
 #
 # Names for tailnet nodes, written to /etc/hosts (needed when accept_dns is off)
 # tailscale_hosts:
@@ -79,6 +79,12 @@ backup_password_env: RESTIC_PASSWORD_EXAMPLE
 #     # password_env: MY_OWN_VARIABLE
 # backup_copy_attempts: 3
 # backup_copy_wait: 30              # seconds; doubles after each failure
+
+# --- Updates ------------------------------------------------------------------
+# Daily Telegram message while a reboot is pending after updates (it never reboots)
+# auto_updates_reboot_notice: true
+# auto_updates_reboot_notice_time: "22:00:00"
+# auto_updates_reboot_notice_timezone: Europe/Madrid
 
 # --- Telegram -----------------------------------------------------------------
 # The bot is in ansible/.env (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID)

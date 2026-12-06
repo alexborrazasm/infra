@@ -41,3 +41,5 @@
     name: tailscale-udp-gro.service
     enabled: true
     state: started
+  # --check does not write the unit file, so the service may not exist yet
+  when: not (ansible_check_mode and _gro_unit is changed)

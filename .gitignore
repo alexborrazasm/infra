@@ -1,6 +1,8 @@
 .venv/
 *.retry
-pki/
+# The private CA and the certificates it signs: never committed
+scripts/ca/pki/*
+!scripts/ca/pki/.gitkeep
 docker/*/.*.env
 # Runtime dirs: keep the (empty) folder via .gitkeep, ignore the contents
 docker/*/data/*
@@ -33,3 +35,6 @@ docker/adguard/work/*
 docker/adguard/conf/*
 !docker/adguard/conf/.gitkeep
 docker/*/.env
+# Local copies of the backups pulled by scripts/backup/pull.sh
+scripts/backup/repos/*
+!scripts/backup/repos/.gitkeep

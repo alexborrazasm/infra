@@ -13,7 +13,7 @@ ansible/
   roles/                user, ssh, swap, common_tools, auto_updates, docker, tailscale, telegram, backup
   .env.example          secrets and site values read by Ansible (copy to .env, not committed)
 docker/                 compose stacks: caddy, headscale, mqtt, vaultwarden, adguard
-scripts/                ca-new.sh / ca-sign.sh, a private CA for TLS
+scripts/                ca/ (a private CA for TLS) and backup/ (pull the backups to this machine)
 ```
 
 ## Extending it
@@ -206,6 +206,36 @@ others, and it is retried (`backup_copy_attempts`); the run ends in an error and
 a failure message that names it. `docker-restore remote snapshots` and
 `docker-restore remote nas restore latest` read from a remote when this disk is
 gone. The URL (with the password) is in `/etc/restic/remote-<name>.env`, root only.
+
+### Pulling the copies to your PC
+
+`scripts/backup/pull.sh` keeps a copy of the backups on this machine: for each host it
+copies the new snapshots from the backup server (`restic copy` over SFTP, with the account
+that is jailed to the backups) into `scripts/backup/repos/<host>` (git-ignored) and checks
+it. Nothing is deleted unless you ask. The rest-server is append-only, so pruning it goes
+through this script too: it is the only place the repository password is typed.
+
+```bash
+scripts/backup/pull.sh                    # every host with backup_password_env in its host_vars
+scripts/backup/pull.sh cloud other-host   # or only the ones you name
+scripts/backup/pull.sh --prune-dry-run    # also show what the retention would remove
+scripts/backup/pull.sh --prune            # also apply it, on the server and here
+```
+
+The server, the key and the destination are set in the environment (`SERVER`, `SSH_KEY`,
+`DEST`; see `--help`). The password of each host is the variable its `host_vars` names in
+`backup_password_env`: the script takes it from the environment, else from `ansible/.env`
+(only that line, nothing is run or printed), else it asks.
+Do not prune around the nightly backup (05:00): pruning locks the repository.
+
+### Updates
+
+`dnf-automatic` installs security updates but never reboots. Every night (22:00,
+`auto_updates_reboot_notice_time`) the host asks `dnf needs-restarting -r` and, if a
+reboot is pending (a new kernel, glibc, systemd...), says so on Telegram, so you reboot
+when it suits you. The role also installs `kernel-modules-extra-matched`: Docker needs a
+module from it, and without it an unattended kernel update could leave Docker unable to
+start after the next reboot.
 
 ## Services (`docker/`)
 

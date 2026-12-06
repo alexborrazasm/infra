@@ -9,7 +9,7 @@
 # pruned on the server side.
 
 # Local repository. Same disk as the data unless you point it elsewhere: it
-# covers mistakes and bad updates; the copies cover losing the VM.
+# covers mistakes and bad updates; the copies cover losing the machine.
 backup_repo: /srv/backup/restic
 
 # Where to mirror the backups. Usually set once in group_vars/all.yml:
@@ -25,7 +25,7 @@ backup_repo: /srv/backup/restic
 # On each rest-server the user must exist (htpasswd) and, with --private-repos,
 # the repository is /<user>/. The password never goes in the repo: it is read
 # from an environment variable (ansible/.env), by default named
-#   REST_PASSWORD_<NAME>_<HOST>      e.g. REST_PASSWORD_BACKUPS_A_INTERNAL_TOOLS_PROD
+#   REST_PASSWORD_<NAME>_<HOST>      e.g. REST_PASSWORD_BACKUPS_A_CLOUD
 # (upper case, - turned into _). Letters, digits and . _ ~ - only: it goes inside
 # a URL, unencoded (openssl rand -hex 24).
 backup_remotes: []
@@ -45,13 +45,17 @@ backup_remote_env_dir: /etc/restic
 # Compose stacks live here; every stack under it is stopped during the backup
 backup_stacks_dir: /srv/docker
 
-# What to back up. Add the registry data disk per host if it should be included.
+# What to back up. Add the mount point of an extra data disk per host if it should be included.
 backup_sources:
   - /srv/docker
 
-# Folders not worth keeping (logs).
+# Paths to leave out of the backup (restic --exclude patterns): logs, and the hidden
+# files at the top of the docker user's home (shell history, caches, the registry
+# login). The setup creates them again. `/srv/docker/.*` does not touch hidden files
+# inside a stack folder, such as the files of secrets.
 backup_exclude:
   - "/srv/docker/*/log"
+  - "/srv/docker/.*"
 
 # Every night at this time (systemd OnCalendar, with its own timezone).
 # Override per host to stagger them.

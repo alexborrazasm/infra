@@ -16,6 +16,10 @@ backup_notify_verbose: true
 # start after tailscaled
 docker_after_tailscale: true
 
+# Headscale and AdGuard run here, so this host must resolve names without the
+# tailnet DNS (otherwise a failure of either one leaves it without DNS)
+tailscale_accept_dns: false
+
 # MagicDNS is off on this host, so name the tailnet nodes it needs by hand
 tailscale_hosts:
   nas: 100.64.0.6

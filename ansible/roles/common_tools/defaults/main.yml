@@ -9,6 +9,7 @@ common_tools_packages:
   - tcpdump
   - net-tools # netstat, ifconfig, route, arp - same package name on apt/dnf
   - tree
+  - bash-completion # tab completion for docker compose, systemctl...; cloud images lack it
 
 # Same tool, different package name per distro - merged into
 # common_tools_packages in tasks/main.yml.

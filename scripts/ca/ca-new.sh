@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Create a private CA in $PKI_DIR (default: <repo>/pki). Run once.
-#   scripts/ca-new.sh "CA common name"
+# Create a private CA in $PKI_DIR (default: scripts/ca/pki). Run once.
+#   scripts/ca/ca-new.sh "CA common name"
 # ca.crt is public: hand it to clients. ca.key must never leave this machine.
 set -euo pipefail
 
-PKI_DIR="${PKI_DIR:-$(cd "$(dirname "$0")/.." && pwd)/pki}"
+PKI_DIR="${PKI_DIR:-$(cd "$(dirname "$0")" && pwd)/pki}"
 CA_DAYS="${CA_DAYS:-3650}"
 
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then

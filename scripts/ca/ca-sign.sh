@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Issue a server certificate signed by the CA from ca-new.sh.
-#   scripts/ca-sign.sh <name> [<name>...]
+#   scripts/ca/ca-sign.sh <name> [<name>...]
 # Each name is a DNS name or an IP; all of them go into the SAN (clients
 # check the SAN, not the CN). The first one names the output directory:
 #   $PKI_DIR/<first-name>/{<first-name>.crt,<first-name>.key}
 set -euo pipefail
 
-PKI_DIR="${PKI_DIR:-$(cd "$(dirname "$0")/.." && pwd)/pki}"
+PKI_DIR="${PKI_DIR:-$(cd "$(dirname "$0")" && pwd)/pki}"
 DAYS="${DAYS:-825}"
 
 if [ "$#" -lt 1 ]; then

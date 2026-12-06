@@ -1,0 +1,9 @@
+---
+# dnf-automatic installs updates but never reboots, so a kernel (or glibc, or systemd)
+# that was updated keeps the old one running until somebody reboots. Every day at this
+# time the host checks whether a reboot is pending and, if so, says it on Telegram. It
+# only reports: it never reboots by itself. Set the time after dnf-automatic has run
+# (around 06:00 plus a random delay).
+auto_updates_reboot_notice: true
+auto_updates_reboot_notice_time: "22:00:00"
+auto_updates_reboot_notice_timezone: Europe/Madrid

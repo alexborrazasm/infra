@@ -5,6 +5,15 @@
     state: present
   register: _dnf_automatic_install
 
+- name: Keep the extra kernel modules for every installed kernel
+  # Docker's bridge network needs xt_addrtype, which ships in kernel-modules-extra,
+  # and a newly installed kernel does not bring its own copy. This meta package makes
+  # dnf install the extras that match each kernel, so an unattended kernel update
+  # cannot leave Docker unable to start after the next reboot.
+  ansible.builtin.dnf:
+    name: kernel-modules-extra-matched
+    state: present
+
 - name: Configure dnf-automatic
   # security only: safe for unattended runs. Use "default" to install
   # everything. random_sleep spreads the run so mirrors aren't hit at once.
@@ -30,3 +39,40 @@
   failed_when:
     - _dnf_automatic_timer.failed | default(false)
     - not (ansible_check_mode and _dnf_automatic_install.changed | default(false))
+
+# --- Reboot notice -----------------------------------------------------------
+- name: Install the plugin that tells whether a reboot is pending
+  ansible.builtin.dnf:
+    name: dnf-plugins-core
+    state: present
+
+- name: Install the reboot notice script
+  ansible.builtin.template:
+    src: reboot-notice.j2
+    dest: /usr/local/bin/reboot-notice
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the reboot notice service and timer
+  ansible.builtin.template:
+    src: "reboot-notice.{{ item }}.j2"
+    dest: "/etc/systemd/system/reboot-notice.{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [service, timer]
+  register: _reboot_notice_units
+
+- name: Reload systemd units
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: _reboot_notice_units is changed
+
+- name: Turn the daily reboot notice on or off
+  ansible.builtin.systemd:
+    name: reboot-notice.timer
+    enabled: "{{ auto_updates_reboot_notice | bool }}"
+    state: "{{ 'started' if auto_updates_reboot_notice | bool else 'stopped' }}"
+  # --check does not write the unit files, so the timer may not exist yet
+  when: not ansible_check_mode
