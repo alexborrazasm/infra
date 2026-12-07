@@ -38,3 +38,18 @@ docker/*/.env
 # Local copies of the backups pulled by scripts/backup/pull.sh
 scripts/backup/repos/*
 !scripts/backup/repos/.gitkeep
+
+# Per-environment secrets (the .example files are committed)
+ansible/.env.*
+!ansible/.env.*.example
+!ansible/.env.example
+
+# Cloudflare ranges last seen by docker/caddy/scripts/cloudflare.sh
+docker/caddy/scripts/cloudflare_current.txt
+
+# Never commit by accident: keys, certificates, password lists, backups of files
+*.key
+*.pem
+.htpasswd
+*.bak
+*.bak-*

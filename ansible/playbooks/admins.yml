@@ -1,8 +1,8 @@
 ---
 # Read-only report: who can enter which host. It only reads the inventory, no
 # SSH connection is made.
-#   uv run ansible-playbook playbooks/admins.yml
-#   uv run ansible-playbook playbooks/admins.yml --limit fs_prod
+#   ./run.sh home playbooks/admins.yml
+#   ./run.sh home playbooks/admins.yml --limit fs_prod
 - name: Who can enter where
   hosts: all
   gather_facts: false

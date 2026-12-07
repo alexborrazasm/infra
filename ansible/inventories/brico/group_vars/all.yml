@@ -1,0 +1,20 @@
+---
+# Admins of the Brico Labs machines (public keys, not secret). Same rules as
+# inventories/home/group_vars/all.yml.
+admins:
+  alex:
+    ssh_keys:
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPd0/mgT1pPQ274P8C3KeYJbk45MiJLmyYH8krGrvVar alexborrazasm@gmail.com"
+  oscar:
+    ssh_keys:
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBKhWdt80C/6FBbHcg2l23d11n4hIrYj7JAr05uN0KeX dev.4m1g0@gmail.com"
+  salvari:
+    ssh_keys:
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAkVn7n5u7X4zjzpOQ5CzXJQj5+XAiZiR+tkl5R1BeSZ salvari@bellatrix"
+  manuelsrleon:
+    ssh_keys:
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA0nv3Zkk/hJ60FUocukvvYr3+Wb9rzp/iBjOXTg8mSU manuelsrleon@gmail.com"
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMtx3+jOHDpruLOqruL+moejZkuCpMMDKZ6Rt7iEndDT manuelsrleon@msrl-laptop"
+
+admin_access:
+  all: [alex, oscar, salvari, manuelsrleon]

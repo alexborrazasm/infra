@@ -1,0 +1,33 @@
+---
+# Brico Labs VPS (OVH). The first runs go to the public IP; once it has joined
+# the tailnet, the tailnet name is used (see README, "IPs, Tailscale and the
+# first run"):
+#   -e ansible_host=<public-ip>
+ansible_host: bricocloud
+tailscale_exit_node: true
+
+# Reach the networks behind other nodes' subnet routers (approved in Headscale)
+tailscale_accept_routes: true
+
+# The Brico Headscale runs on this very host (Docker), so it must resolve names
+# without the tailnet DNS: if Headscale is down the host would be left without DNS
+tailscale_accept_dns: false
+
+# Stagger it with `cloud` (05:00)
+backup_time: "04:30:00"
+
+# Variable in ansible/.env that holds this host's restic repository password
+backup_password_env: RESTIC_PASSWORD_BRICOCLOUD
+
+# Also send a Telegram message after every successful backup
+backup_notify_verbose: true
+
+# Copy every night's snapshots to the NAS rest-server (append-only). The rest-server
+# user is `bricocloud` (the inventory name) and its password is
+# REST_PASSWORD_NAS_BRICOCLOUD in ansible/.env.brico.
+backup_remotes:
+  - name: alexbm-nas
+    server: http://192.168.9.6:8000
+
+# mqtt publishes its port on the tailnet IP, which only exists once tailscaled is up
+docker_after_tailscale: true

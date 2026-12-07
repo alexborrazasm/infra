@@ -18,6 +18,9 @@ ansible_host: example
 # Offer this host as an exit node (the route still has to be approved in Headscale)
 # tailscale_exit_node: false
 #
+# Accept the subnet routes other nodes advertise (tailscale --accept-routes)
+# tailscale_accept_routes: false
+#
 # Use the tailnet DNS (MagicDNS) on the host. Turn it off on the host that runs
 # Headscale or AdGuard: it must resolve without them.
 # tailscale_accept_dns: true
@@ -95,7 +98,7 @@ backup_password_env: RESTIC_PASSWORD_EXAMPLE
 # swap_mb: 4096
 #
 # common_tools_color_prompt: true
-# Colors user@host in the prompt: prod red, test yellow, any other name white,
-# empty = the default green
+# Colors the whole prompt: prod red (root bright red), test yellow, any other name
+# white, empty = the default green (magenta for root)
 # prompt_env: prod
 # common_tools_packages: [...]      # replaces the whole list; see the role

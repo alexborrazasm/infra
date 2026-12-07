@@ -8,18 +8,34 @@ The **services** are plain `docker compose` stacks, deployed by hand.
 
 ```
 ansible/
-  inventory/            hosts.yml (who exists), host_vars/<host>.yml (how to reach it, per-host vars)
+  inventories/          one folder per environment (home, brico): hosts.yml, group_vars/, host_vars/<host>.yml
   playbooks/            site.yml runs everything; each piece also runs alone
   roles/                user, ssh, swap, common_tools, auto_updates, docker, tailscale, telegram, backup
   .env.example          secrets and site values read by Ansible (copy to .env, not committed)
+  .env.brico.example    the same for the brico inventory (copy to .env.brico)
 docker/                 compose stacks: caddy, headscale, mqtt, vaultwarden, adguard
 scripts/                ca/ (a private CA for TLS) and backup/ (pull the backups to this machine)
 ```
 
+## Inventories
+
+Roles and playbooks are shared; each environment has its own inventory, admins and
+secrets, so people and credentials of one never reach the other.
+
+| inventory | hosts | run with |
+|---|---|---|
+| `inventories/home` | `cloud` | `./run.sh playbooks/site.yml` |
+| `inventories/brico` | `bricocloud` (Brico Labs VPS, migrated from NixOS) | `./run.sh brico playbooks/site.yml` |
+
+`ansible/run.sh [env]` picks the inventory (`home` if you leave it out), loads that environment's `.env` and runs
+Ansible from the `ansible/` folder; `home` reads `.env`, any other reads `.env.<env>`.
+Tools: `playbook` (default), `galaxy`, `inventory`, `adhoc`; `playbooks/` can be left out
+(`./run.sh brico site.yml`).
+
 ## Extending it
 
-- **A new host:** add it under a group in `ansible/inventory/hosts.yml` and give
-  it `ansible/inventory/host_vars/<name>.yml` (at least `ansible_host`).
+- **A new host:** add it under a group in `ansible/inventories/<env>/hosts.yml` and give
+  it `ansible/inventories/<env>/host_vars/<name>.yml` (at least `ansible_host`).
   Per-host switches live there too, e.g. `tailscale_exit_node: true`.
 - **A new piece of setup:** a role in `ansible/roles/`, a playbook in
   `ansible/playbooks/`, and one line importing it from `site.yml`.
@@ -37,20 +53,25 @@ So on a fresh server there is no Tailscale yet, and the first runs go to the
 **public IP** instead, with port 22 open in the provider firewall for a while:
 
 ```bash
-cd ansible && uv sync
-uv run ansible-galaxy collection install ansible.posix
+sudo dnf install ansible-core    # once; the wrapper below needs it on the PATH
+cd ansible
+./run.sh home galaxy collection install ansible.posix
 cp .env.example .env            # set TS_LOGIN_SERVER
 
-# 1. root with password, once. Creates your admin users, the hostname and swap.
-uv run --env-file .env ansible-playbook playbooks/bootstrap.yml -u root -k -e ansible_host=<public-ip>
+# 1. once, as the image's user (root with password, or e.g. almalinux with your key).
+#    Creates your admin users, the hostname and swap. --update also upgrades every
+#    package, reboots if needed and removes the old kernels: fresh images ship an
+#    older kernel series whose kernel-modules-extra is gone from the repos, which
+#    makes `kernel-modules-extra-matched` (role auto_updates) fail to resolve.
+./run.sh playbooks/bootstrap.yml --update -u root -k -e ansible_host=<public-ip>
 ssh alex@<public-ip>            # check that key login and sudo work
 
 # Ansible connects as your local user, which is one of the admins (alex). If
 #    yours has another name, add -u <admin-name>.
 # 2. everything else: SSH hardening (closes root and passwords), tools,
 #    updates, Docker, Tailscale (installed, not joined yet).
-uv run --env-file .env ansible-playbook playbooks/site.yml --check --diff -e ansible_host=<public-ip>
-uv run --env-file .env ansible-playbook playbooks/site.yml -e ansible_host=<public-ip>
+./run.sh home playbooks/site.yml --check --diff -e ansible_host=<public-ip>
+./run.sh home playbooks/site.yml -e ansible_host=<public-ip>
 ```
 
 Joining the tailnet needs Headscale running, and Headscale is one of the
@@ -58,7 +79,7 @@ services on this very server, so it comes after step 2:
 
 ```bash
 # 3. deploy Headscale by hand (see "Services"), set TS_AUTHKEY in ansible/.env, then:
-uv run --env-file .env ansible-playbook playbooks/tailscale.yml -e ansible_host=<public-ip>
+./run.sh home playbooks/tailscale.yml -e ansible_host=<public-ip>
 ```
 
 Once the node is on the tailnet, close port 22 in the provider firewall. From
@@ -66,8 +87,8 @@ then on drop the `-e ansible_host=...`: the inventory name works, as long as
 Tailscale is running on **your** machine.
 
 ```bash
-uv run --env-file .env ansible-playbook playbooks/site.yml --check --diff
-uv run --env-file .env ansible-playbook playbooks/site.yml
+./run.sh home playbooks/site.yml --check --diff
+./run.sh home playbooks/site.yml
 ```
 
 If the tailnet is down you can't reach the server: keep the provider's web
@@ -76,7 +97,7 @@ console at hand, or open 22 again for a moment.
 ## Users
 
 Admins are people with an account, sudo and an `AllowUsers` entry in sshd; nobody
-else can SSH in. Two things in `ansible/inventory/group_vars/all.yml` describe them:
+else can SSH in. Two things in `ansible/inventories/<env>/group_vars/all.yml` describe them:
 
 ```yaml
 # Everyone who is an admin anywhere. Keys live here once.
@@ -125,9 +146,9 @@ Day to day:
 
 ```bash
 cd ansible
-uv run ansible-playbook playbooks/admins.yml                  # who can enter which host (no SSH)
-uv run --env-file .env ansible-playbook playbooks/users.yml --limit vps --check --diff
-uv run --env-file .env ansible-playbook playbooks/users.yml --limit vps
+./run.sh home playbooks/admins.yml                  # who can enter which host (no SSH)
+./run.sh home playbooks/users.yml --limit vps --check --diff
+./run.sh home playbooks/users.yml --limit vps
 ```
 
 `users.yml` applies only users and sshd, to the hosts you `--limit`; `site.yml` does
@@ -139,7 +160,7 @@ password), rotate it too.
 
 ## Secrets for Ansible
 
-`ansible/.env` is not committed; `uv run --env-file .env` loads it, so there is
+`ansible/.env` is not committed; `./run.sh` loads it (`.env.<env>` for any inventory but `home`), so there is
 nothing to `source`. Copy `ansible/.env.example` and fill in:
 
 - `TS_LOGIN_SERVER`: public URL of Headscale.
@@ -199,6 +220,37 @@ remote sets `user:`) with the password from `REST_PASSWORD_<REMOTE>_<HOST>`.
 Old snapshots there are pruned on the server side; the local repository is the
 one that applies the retention. The repository on the remote is created by
 Ansible on the first run, with the same chunking as the local one.
+
+#### Adding another backup user
+
+Each host that copies to the rest-server has its own user and its own repository
+(`--private-repos`: it only reaches `/<user>/`). The user is the inventory name
+unless the remote sets `user:`. In the rest-server container's shell (the TrueNAS
+console), the image ships two helpers:
+
+```sh
+create_user <host>        # asks for the password twice
+kill -HUP 1               # reload .htpasswd, no restart
+```
+
+The container runs as the uid in its `user:` (it must be the one that owns the
+repositories, e.g. `3000:3000` on the NAS). It cannot create `/data/<host>/` if the data
+folder belongs to root (which an SFTP jail needs: do not `chown` it), and the first copy
+fails with `mkdir /data/<host>: permission denied` (HTTP 500). So create the host's
+folder once, in the NAS shell, owned by that uid:
+
+```bash
+mkdir /mnt/ssd/restic/<host> && chown <uid>:<uid> /mnt/ssd/restic/<host> && chmod 770 /mnt/ssd/restic/<host>
+```
+
+Make the password with `openssl rand -hex 24` on your machine (letters and digits
+only: it goes inside a URL) and note it as `REST_PASSWORD_<REMOTE>_<HOST>` in the
+client's `ansible/.env`. Then add `backup_remotes` to the host's `host_vars` and run
+`./run.sh <env> backup.yml --limit <host>`: Ansible creates the repository.
+
+To remove a user: `delete_user <host>` and `kill -HUP 1`; its backups stay on disk
+(`/data/<host>/`). The list is `/data/.htpasswd`. If the `HUP` does nothing, restart
+the app.
 
 The remotes share the repository password, and each copy that works sends its
 own Telegram message in verbose mode. A remote that fails does not stop the
