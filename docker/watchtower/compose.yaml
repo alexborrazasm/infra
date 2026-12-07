@@ -17,6 +17,6 @@ services:
 # To update a service, add this label to it, in its own compose.yaml:
 #
 #   services:
-#     vaultwarden:
+#     service:
 #       labels:
 #         - com.centurylink.watchtower.enable=true
