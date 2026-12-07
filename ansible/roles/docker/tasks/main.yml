@@ -172,6 +172,20 @@
     _docker_after_ts is changed or _docker_after_ts_removed is changed
     or _ts_forward_dropins is changed or _ts_forward_removed is changed
 
+- name: Enable IPv6 in Docker (ip6tables)
+  # Owns the whole file: add other daemon options here if they are ever needed.
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      {
+        "ip6tables": true
+      }
+  register: _docker_daemon_json
+  when: docker_ipv6 | bool
+
 - name: Enable and start Docker
   ansible.builtin.systemd:
     name: docker
@@ -183,6 +197,16 @@
   failed_when:
     - _docker_service.failed | default(false)
     - not (ansible_check_mode and (_docker_repo.changed | default(false) or _docker_install.changed | default(false)))
+
+- name: Restart Docker to apply daemon.json
+  # Only if Docker was already running: a fresh start above already read it.
+  ansible.builtin.systemd:
+    name: docker
+    state: restarted
+  when:
+    - _docker_daemon_json is changed
+    - _docker_service is not changed
+    - not ansible_check_mode
 
 - name: Put the Tailscale forward rules last now (the drop-ins only act on the next start)
   ansible.builtin.command: /usr/local/sbin/ts-forward-last

@@ -30,4 +30,5 @@ services:
 networks:
   web:
     name: web
+    enable_ipv6: true
     driver: bridge

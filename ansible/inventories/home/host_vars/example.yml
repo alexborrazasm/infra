@@ -37,6 +37,10 @@ ansible_host: example
 # tailnet IP
 # docker_after_tailscale: false
 #
+# Docker handles IPv6 itself (daemon.json ip6tables): containers see the real
+# IPv6 client address instead of an IPv4 one from NAT. Restarts Docker.
+# docker_ipv6: false
+#
 # Add this host's admins to the docker group (and take locked ones out)
 # docker_add_admins: true
 #

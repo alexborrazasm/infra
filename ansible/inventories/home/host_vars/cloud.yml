@@ -16,6 +16,9 @@ backup_notify_verbose: true
 # start after tailscaled
 docker_after_tailscale: true
 
+# Docker NATs IPv6 itself, so Caddy logs the real IPv6 client address
+docker_ipv6: true
+
 # Headscale and AdGuard run here, so this host must resolve names without the
 # tailnet DNS (otherwise a failure of either one leaves it without DNS)
 tailscale_accept_dns: false

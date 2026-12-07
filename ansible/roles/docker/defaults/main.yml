@@ -11,6 +11,12 @@ docker_after_tailscale: false
 # on hosts without Tailscale.
 docker_keep_client_ip: true
 
+# IPv6 support: writes /etc/docker/daemon.json with {"ip6tables": true}, so
+# Docker NATs/filters IPv6 itself and containers (Caddy) see the real IPv6 client
+# address instead of an IPv4 one from the NAT. Off = daemon.json is not touched.
+# Turning it on restarts Docker (containers restart unless live-restore is on).
+docker_ipv6: false
+
 # Put the admins of this host in the docker group (so they can run docker
 # without sudo), and take them out when they are locked or removed. The group
 # is root-equivalent, but admins already have passwordless sudo.

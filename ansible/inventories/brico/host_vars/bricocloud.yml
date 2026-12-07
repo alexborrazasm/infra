@@ -31,3 +31,6 @@ backup_remotes:
 
 # mqtt publishes its port on the tailnet IP, which only exists once tailscaled is up
 docker_after_tailscale: true
+
+# Docker NATs IPv6 itself, so Caddy logs the real IPv6 client address
+docker_ipv6: true

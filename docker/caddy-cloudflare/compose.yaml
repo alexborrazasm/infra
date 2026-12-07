@@ -1,0 +1,34 @@
+services:
+  caddy:
+    container_name: caddy
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: 900:900
+    ports:
+      - "80:80"
+      - "443:443"
+    extra_hosts:
+      # Reaches the host through the Docker bridge (AdGuard runs in host mode and
+      # listens on docker0's address for its web UI)
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - .caddy.env
+    environment:
+      - TZ=Europe/Madrid
+    volumes:
+      - ./caddyfile:/etc/caddy
+      - ./srv:/srv
+      - ./data:/data
+      - ./config:/config
+      - ./log:/log
+    networks:
+      - web
+
+    restart: unless-stopped
+
+networks:
+  web:
+    name: web
+    enable_ipv6: true
+    driver: bridge
