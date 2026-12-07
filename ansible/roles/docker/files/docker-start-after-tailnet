@@ -1,0 +1,17 @@
+#!/bin/sh
+# A container that publishes a port on the tailnet IP (100.x:port) fails to start
+# ("cannot assign requested address") when Docker comes up before that IP exists, and
+# Docker does not retry. On the host that runs Headscale in Docker the IP only appears
+# once the Headscale container is up, so Docker cannot simply wait for it. Wait here
+# (up to 4 minutes) for the IP and start the containers that failed for that reason.
+i=0
+while [ "$i" -lt 120 ]; do
+  ip -4 addr show tailscale0 2>/dev/null | grep -q inet && break
+  sleep 2; i=$((i + 1))
+done
+for id in $(docker ps -aq --filter status=exited); do
+  case "$(docker inspect -f '{{.State.Error}}' "$id")" in
+    *"cannot assign requested address"*) docker start "$id" ;;
+  esac
+done
+exit 0
