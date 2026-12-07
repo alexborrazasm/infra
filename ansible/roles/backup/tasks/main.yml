@@ -3,7 +3,7 @@
   ansible.builtin.assert:
     that: backup_password_env | length > 0
     fail_msg: >-
-      Set backup_password_env in inventory/host_vars/{{ inventory_hostname }}.yml
+      Set backup_password_env in inventories/<env>/host_vars/{{ inventory_hostname }}.yml
       (the name of the variable in ansible/.env that holds this host's restic password)
     quiet: true
 
@@ -12,7 +12,7 @@
     that: backup_password | length > 0
     fail_msg: >-
       Set {{ backup_password_env }} in ansible/.env and run with
-      `uv run --env-file .env ansible-playbook ...`
+      `./run.sh <env> ...`
     quiet: true
 
 - name: Check the remotes are well formed
@@ -104,6 +104,14 @@
   loop:
     - docker-backup
     - docker-restore
+
+- name: Tab completion for docker-restore (and dr)
+  ansible.builtin.template:
+    src: docker-restore-completion.bash.j2
+    dest: /etc/bash_completion.d/docker-restore
+    owner: root
+    group: root
+    mode: "0644"
 
 - name: Install the systemd service and timer
   ansible.builtin.template:

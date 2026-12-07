@@ -26,11 +26,15 @@ common_tools_packages_by_os_family:
 # Off on hosts that set their own PS1.
 common_tools_color_prompt: true
 
-# Colors user@host in the prompt by environment (the path keeps its own color).
-# Set prompt_env per host (prod, test...); empty = the default green (magenta for
-# root). Needs the color prompt.
+# Colors the whole prompt (user@host and path) by environment. Set prompt_env per
+# host (prod, test...); empty = Fedora's default: green, magenta for root. Needs
+# the color prompt.
 prompt_env: ""
 # ANSI foreground per environment; any other name is shown in white (37)
 common_tools_prompt_env_colors:
   prod: "31"   # red
   test: "33"   # yellow
+# The same for root (also bold): the bright variant of each color, white (97) otherwise
+common_tools_prompt_env_root_colors:
+  prod: "91"   # bright red
+  test: "93"   # bright yellow

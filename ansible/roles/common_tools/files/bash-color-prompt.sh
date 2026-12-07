@@ -196,17 +196,12 @@ if [ -n "${BASH_VERSION}" -a -z "${bash_color_prompt_disable}" -a -z "${bash_pro
 
     prompt_default_setup_checked
 
-    # Ubuntu look instead of Fedora's all-green prompt: bold green user@host and
-    # bold blue path. Root (sudo -i, su) gets bold magenta user@host and a bold
-    # white path, so it stands out. Only when the setup above really turned colors
-    # on (PROMPT_COLOR set), so NO_COLOR and terminals without color keep working.
-    if [ -n "${PROMPT_COLOR}" ]; then
+    # Fedora look: user@host and the path share one color (green; magenta for
+    # root, or the color of prompt_env, see zz-0-prompt-env.sh). Root is also bold
+    # so it stands out. Only when the setup above really turned colors on
+    # (PROMPT_COLOR set), so NO_COLOR and terminals without color keep working.
+    if [ -n "${PROMPT_COLOR}" ] && [ "$USER" = "root" ]; then
         prompt_highlight 1
-        if [ "$USER" = "root" ]; then
-            prompt_dir_color 37
-        else
-            prompt_dir_color 34
-        fi
         prompt_setup_color_ps1
     fi
 

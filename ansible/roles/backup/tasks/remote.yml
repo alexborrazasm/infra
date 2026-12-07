@@ -18,7 +18,7 @@
     that: _remote_pass | length > 0
     fail_msg: >-
       Remote {{ remote.name }}: {{ _remote_pass_env }} is empty or missing. Put it
-      in ansible/.env and run with `uv run --env-file .env ansible-playbook ...`
+      in ansible/.env and run with `./run.sh <env> ...`
     quiet: true
   no_log: true
 

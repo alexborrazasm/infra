@@ -76,6 +76,7 @@
       - "--hostname={{ inventory_hostname }}"
       - "--accept-dns={{ tailscale_accept_dns | lower }}"
       - "--advertise-exit-node={{ tailscale_exit_node | lower }}"
+      - "--accept-routes={{ tailscale_accept_routes | lower }}"
 
 - name: Read the current Tailscale preferences
   ansible.builtin.command: tailscale debug prefs
@@ -90,6 +91,16 @@
     - _ts_prefs.rc == 0
     - ('0.0.0.0/0' in _ts_prefs.stdout) != (tailscale_exit_node | bool)
   ansible.builtin.command: "tailscale set --advertise-exit-node={{ tailscale_exit_node | lower }}"
+
+- name: Set the accept-routes preference
+  # RouteAll is how Tailscale stores --accept-routes.
+  vars:
+    _ts_route_all: "{{ (_ts_prefs.stdout | from_json).RouteAll | default(false) }}"
+  when:
+    - _ts_prefs.rc == 0
+    - _ts_prefs.stdout | length > 0
+    - _ts_route_all | bool != (tailscale_accept_routes | bool)
+  ansible.builtin.command: "tailscale set --accept-routes={{ tailscale_accept_routes | lower }}"
 
 - name: Name tailnet nodes in /etc/hosts
   ansible.builtin.blockinfile:

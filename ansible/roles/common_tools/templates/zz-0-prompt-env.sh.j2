@@ -1,4 +1,8 @@
-# Managed by Ansible (role common_tools). Colors user@host by environment. Named
-# zz-0- so it loads before zz-bash-color-prompt.sh, which keeps a PROMPT_COLOR
-# that is already set.
-PROMPT_COLOR={{ common_tools_prompt_env_colors[prompt_env] | default('37') }}
+# Managed by Ansible (role common_tools). Colors user@host and the path by
+# environment; root gets the brighter variant. Named zz-0- so it loads before
+# zz-bash-color-prompt.sh, which keeps a PROMPT_COLOR that is already set.
+if [ "$USER" = "root" ]; then
+    PROMPT_COLOR={{ common_tools_prompt_env_root_colors[prompt_env] | default('97') }}
+else
+    PROMPT_COLOR={{ common_tools_prompt_env_colors[prompt_env] | default('37') }}
+fi

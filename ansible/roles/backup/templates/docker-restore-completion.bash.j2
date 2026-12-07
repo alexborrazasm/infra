@@ -1,0 +1,30 @@
+# Tab completion for docker-restore (and its alias dr)
+_docker_restore() {
+  local cur="${COMP_WORDS[COMP_CWORD]}" opts="" i
+  local words=("${COMP_WORDS[@]:1:COMP_CWORD-1}") n _ named
+{% if backup_remotes | length > 0 %}
+  # After `remote [name]` the commands are the same
+  if [ "${words[0]:-}" = remote ]; then
+    words=("${words[@]:1}")
+    named=""
+    case " {{ backup_remotes | map(attribute='name') | join(' ') }} " in
+      *" ${words[0]:-} "*) words=("${words[@]:1}"); named=1 ;;
+    esac
+    n=0; for _ in "${words[@]}"; do n=$((n + 1)); done
+    if [ "$n" -eq 0 ]; then
+      opts="snapshots restore"
+      [ -n "$named" ] || opts="$opts {{ backup_remotes | map(attribute='name') | join(' ') }}"
+      mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
+      return
+    fi
+  fi
+{% endif %}
+  n=0; for _ in "${words[@]}"; do n=$((n + 1)); done
+  case "$n" in
+    0) opts="snapshots restore{% if backup_remotes | length > 0 %} remote{% endif %}" ;;
+    1) [ "${words[0]}" = restore ] && opts="latest" ;;
+    2) [ "${words[0]}" = restore ] && { mapfile -t COMPREPLY < <(compgen -d -- "$cur"); return; } ;;
+  esac
+  mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
+}
+complete -F _docker_restore docker-restore dr

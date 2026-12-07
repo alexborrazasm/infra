@@ -1,0 +1,52 @@
+---
+# First-run only, asked for with `-e bootstrap_update=true` (run.sh: --update).
+# Fresh cloud images ship an older kernel series than the repos. Until it is
+# gone, `kernel-modules-extra-matched` (role auto_updates) cannot resolve:
+# the old kernel needs the extras of ITS version, which the repos no longer
+# carry. So: update, reboot if needed, drop every kernel but the running one.
+- name: Upgrade every package
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest
+    update_cache: true
+
+- name: Install the tool that tells whether a reboot is pending
+  ansible.builtin.dnf:
+    name: dnf-plugins-core
+    state: present
+
+- name: Ask whether a reboot is pending
+  # rc 1 = reboot needed (new kernel, glibc, systemd...)
+  ansible.builtin.command: dnf needs-restarting -r
+  register: _needs_reboot
+  changed_when: false
+  failed_when: _needs_reboot.rc not in [0, 1]
+  check_mode: false
+
+- name: Reboot into the new kernel
+  ansible.builtin.reboot:
+    reboot_timeout: 600
+  when:
+    - _needs_reboot.rc == 1
+    - not ansible_check_mode
+
+- name: Read the running kernel again
+  ansible.builtin.setup:
+    gather_subset: min
+
+- name: List the installed kernels
+  ansible.builtin.command: rpm -q kernel-core --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n'
+  register: _kernels
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Remove every kernel except the running one
+  # The running kernel is never touched. Matches kernel, kernel-core,
+  # kernel-modules, kernel-modules-core... of the old versions.
+  vars:
+    _old: "{{ _kernels.stdout_lines | reject('equalto', ansible_facts['kernel']) | list }}"
+  ansible.builtin.dnf:
+    name: "{{ _old | map('regex_replace', '^(.*)$', 'kernel*-\\1') | list }}"
+    state: absent
+  when: _old | length > 0

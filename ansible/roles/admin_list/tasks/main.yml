@@ -2,7 +2,7 @@
 # Works out `admins_here`: the admins of this host, each with the state it
 # should have. The user and ssh roles depend on this one.
 #
-# Everyone in `admins` (inventory/group_vars/all.yml) is a known admin. On a
+# Everyone in `admins` (inventories/<env>/group_vars/all.yml) is a known admin. On a
 # given host:
 #   - present   named in admin_access under `all` or under a group of this host
 #   - locked    in `admins` but not named for this host (an account that does not

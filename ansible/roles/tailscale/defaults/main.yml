@@ -22,6 +22,11 @@ tailscale_hosts: {}
 # route approved in Headscale).
 tailscale_exit_node: false
 
+# Accept the subnet routes other nodes advertise (tailscale --accept-routes), so
+# this host can reach the networks behind them. Needs the routes approved in
+# Headscale.
+tailscale_accept_routes: false
+
 # Interface to tune for UDP GRO forwarding (exit nodes). Defaults to the one
 # holding the default route, so it follows the provider (eth0, ens3...).
 tailscale_gro_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
