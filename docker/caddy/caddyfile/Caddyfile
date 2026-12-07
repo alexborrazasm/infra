@@ -16,65 +16,155 @@
 	}
 }
 
+# Only Cloudflare may connect (the site must be proxied by Cloudflare). Keep the list
+# up to date with scripts/cloudflare.sh.
+(cloudflare-only) {
+	@not_cf not remote_ip 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 104.16.0.0/13 104.24.0.0/14 108.162.192.0/18 131.0.72.0/22 141.101.64.0/18 162.158.0.0/15 172.64.0.0/13 173.245.48.0/20 188.114.96.0/20 190.93.240.0/20 197.234.240.0/22 198.41.128.0/17 2400:cb00::/32 2405:8100::/32 2405:b500::/32 2606:4700::/32 2803:f800::/32 2a06:98c0::/29 2c0f:f248::/32
+
+	respond @not_cf "Access restricted to Cloudflare only" 403
+}
+
+# Access log of one host, in /log/<host>.log: `import domain-log <host>`.
+# Put it at the top of the site block, never inside a `handle` or a `route`.
+(domain-log) {
+	log {
+		hostnames {args[0]}
+		output file /log/{args[0]}.log {
+			roll_size 20MiB
+			roll_keep 5
+		}
+	}
+}
+
+# Tailnet only: cuts whatever does not come from the tailnet. Use it inside a `route`
+# (it protects everything below it). The name must resolve to the tailnet IP.
+(vpn-only) {
+	@outside not remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48
+	abort @outside
+}
+
 # Manual redirect to remove caddy headers
 http:// {
 	import remove-headers
 	redir https://{host}{uri} permanent
 }
 
-example.com {
+# Several names, one site
+example.com, example.org, www.example.org {
 	import remove-headers
-	log {
-		output file /log/example.com.log
-	}
+	import domain-log example.com
 
 	respond "SOMETHING"
 }
 
+# Static site behind Cloudflare. `route` so cloudflare-only runs before everything else.
+www.example.com {
+	import remove-headers
+	import domain-log www.example.com
+
+	route {
+		import cloudflare-only
+
+		root * /srv/www.example.com
+		file_server
+		redir /blog /blog/
+		handle_path /blog/* {
+			redir https://blog.example.com{uri} permanent
+		}
+	}
+
+	tls admin@example.com
+}
+
+# Proxied app behind Cloudflare
+blog.example.com {
+	import remove-headers
+	import domain-log blog.example.com
+
+	route {
+		import cloudflare-only
+
+		reverse_proxy http://blog:80
+	}
+
+	tls admin@example.com
+}
+
+# Wildcard, one block for many hosts (certificate by DNS challenge)
 *.example.com {
 	import remove-headers
-	log {
-		output file /log/wildcard.example.com.log
-	}
+	import domain-log app.example.com
+	import domain-log mail.example.com
+	import domain-log vault.example.com
 
 	tls {
 		dns cloudflare {env.CF_API_TOKEN}
 	}
 
-	@sub1 host app.example.com
-	handle @sub1 {
-		respond "HELLO"
-	}
+	route {
+		# Public, not behind Cloudflare
+		@mail host mail.example.com
+		handle @mail {
+			reverse_proxy https://mail:443 {
+				transport http {
+					tls_insecure_skip_verify
+				}
+			}
+		}
 
-	@proxy host proxy.example.com
-	handle @proxy {
-		reverse_proxy * http://service:8080
-	}
+		# Only through Cloudflare
+		import cloudflare-only
 
-	handle {
-		abort
+		@app host app.example.com
+		handle @app {
+			respond "HELLO"
+		}
+
+		@vault host vault.example.com
+		handle @vault {
+			# Behind Cloudflare the service would see Cloudflare's IP: pass the real one.
+			# Only after cloudflare-only, or anyone could forge CF-Connecting-IP.
+			reverse_proxy http://vaultwarden:80 {
+				header_up X-Real-IP {http.request.header.CF-Connecting-IP}
+				header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+			}
+		}
+
+		handle {
+			abort
+		}
 	}
 }
 
-# Tailnet-only services. Container port 8443 is reached only through the tailnet IP (see
-# compose.yaml) and *.pri.example.com is a wildcard DNS record (DNS only) at the tailnet IP,
-# so nothing here is reachable from the internet.
-*.pri.example.com:8443 {
+# Private names: only reachable from the tailnet (the DNS of *.pri.example.com must point
+# to the tailnet IP of this host). `route` so vpn-only runs before the handles.
+*.pri.example.com {
 	import remove-headers
-	log {
-		output file /log/pri.example.com.log
-	}
+	import domain-log admin.pri.example.com
 
 	tls {
 		dns cloudflare {env.CF_API_TOKEN}
 	}
 
-	@dns host dns.pri.example.com
-	handle @dns {
-		reverse_proxy http://host.docker.internal:3080
-	}
+	route {
+		import vpn-only
 
-	handle {
-		abort
+		@admin host admin.pri.example.com
+		handle @admin {
+			# Not behind Cloudflare: Caddy already sends X-Forwarded-For with the client
+			# IP. Add X-Real-IP if the service wants that one instead.
+			reverse_proxy http://admin:3000 {
+				header_up X-Real-IP {remote_host}
+			}
+		}
+
+		# @dns host dns.pri.example.com
+		# handle @dns {
+		# 	reverse_proxy http://host.docker.internal:3080
+		# }
+
+		handle {
+			abort
+		}
 	}
 }

@@ -1,0 +1,22 @@
+services:
+  watchtower:
+    image: nickfedor/watchtower:latest
+    container_name: watchtower
+    user: 900:900
+    environment:
+      TZ: Europe/Madrid
+      # Only the containers with the label com.centurylink.watchtower.enable=true
+      WATCHTOWER_LABEL_ENABLE: 'true'
+      # Every day at 06:00 (seconds first)
+      WATCHTOWER_SCHEDULE: '0 0 6 * * *'
+      WATCHTOWER_CLEANUP: 'true'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+
+# To update a service, add this label to it, in its own compose.yaml:
+#
+#   services:
+#     vaultwarden:
+#       labels:
+#         - com.centurylink.watchtower.enable=true

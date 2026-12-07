@@ -5,7 +5,7 @@
 #   scripts/backup/pull.sh [options] [host ...]
 #
 #   host            hosts to pull (default: every host with backup_password_env in
-#                   ansible/inventory/host_vars/<host>.yml)
+#                   ansible/inventories/*/host_vars/<host>.yml)
 #   --prune         afterwards, apply the retention (forget + prune) on the server
 #                   and on the local copy
 #   --prune-dry-run same, but only print what would be removed
@@ -16,28 +16,52 @@
 # server. Without one of the prune options nothing is ever deleted.
 #
 # Passwords: the variable each host names in backup_password_env (RESTIC_PASSWORD_CLOUD
-# for cloud). It is read from the environment, else from ansible/.env (only that one
-# line: the file is never run as shell code and nothing is printed), else asked.
+# for cloud). It is read from the environment, else from ansible/.env or
+# ansible/.env.<inventory> (only that one line: the files are never run as shell code
+# and nothing is printed), else asked.
 #
 # Settings, from the environment:
 #   SERVER         SFTP account of the backup server           (default: restic@nas)
-#   SERVER_DIR     folder with the repositories, as seen over SFTP   (default: /)
+#   SERVER_DIR     folder with the repositories, as seen over SFTP   (default: /data)
 #   SSH_KEY        private key for that account, if not the default one
 #   DEST           where the local repositories go    (default: scripts/backup/repos)
-#   KEEP           retention for --prune        (default: 7 daily, 4 weekly, 6 monthly)
-#   ENV_FILE       the .env to read passwords from      (default: ansible/.env)
+#   KEEP_SERVER    retention for --prune on the server   (default: 7 daily, 4 weekly,
+#                  6 monthly, 2 yearly)
+#   KEEP_LOCAL     retention for --prune on this machine (default: 1 daily, 4 weekly,
+#                  6 monthly, 1 yearly)
+#   ENV_FILE       a single .env to read passwords from (default: ansible/.env and every
+#                  ansible/.env.<inventory>)
 #
 # Do not prune around the nightly backup (05:00 Madrid): pruning locks the repository.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$here/../.."
-host_vars="$repo_root/ansible/inventory/host_vars"
 server="${SERVER:-restic@nas}"
-server_dir="${SERVER_DIR:-/}"
+server_dir="${SERVER_DIR:-/data}"
 dest="${DEST:-$here/repos}"
-keep="${KEEP:---keep-daily 7 --keep-weekly 4 --keep-monthly 6}"
-env_file="${ENV_FILE:-$repo_root/ansible/.env}"
+keep_server="${KEEP_SERVER:---keep-daily 7 --keep-weekly 4 --keep-monthly 6 --keep-yearly 2}"
+keep_local="${KEEP_LOCAL:---keep-daily 1 --keep-weekly 4 --keep-monthly 6 --keep-yearly 1}"
+# Every inventory has its own host_vars and its own .env (inventories/home -> .env,
+# any other -> .env.<name>)
+env_files=()
+if [ -n "${ENV_FILE:-}" ]; then
+  env_files=("$ENV_FILE")
+else
+  for f in "$repo_root"/ansible/.env "$repo_root"/ansible/.env.*; do
+    case "$f" in *.example) continue ;; esac
+    [ -f "$f" ] && env_files+=("$f")
+  done
+fi
+
+# The host_vars file of a host, in whichever inventory it is
+host_vars_file() {
+  local f
+  for f in "$repo_root"/ansible/inventories/*/host_vars/"$1".yml; do
+    [ -f "$f" ] && { printf '%s' "$f"; return 0; }
+  done
+  return 1
+}
 
 prune_mode=""
 hosts=()
@@ -56,9 +80,9 @@ command -v restic >/dev/null || { echo "restic is not installed" >&2; exit 1; }
 # The variable that holds the repository password of a host: the one its host_vars
 # names in backup_password_env, or RESTIC_PASSWORD_<HOST> when it names none
 password_var() {
-  local v=""
-  if [ -f "$host_vars/$1.yml" ]; then
-    v="$(sed -n 's/^backup_password_env:[[:space:]]*["'\'']\{0,1\}\([A-Za-z0-9_]*\).*/\1/p' "$host_vars/$1.yml" | head -n 1)"
+  local v="" f
+  if f="$(host_vars_file "$1")"; then
+    v="$(sed -n 's/^backup_password_env:[[:space:]]*["'\'']\{0,1\}\([A-Za-z0-9_]*\).*/\1/p' "$f" | head -n 1)"
   fi
   [ -n "$v" ] || v="RESTIC_PASSWORD_$(printf '%s' "$1" | tr 'a-z-' 'A-Z_')"
   printf '%s' "$v"
@@ -66,7 +90,7 @@ password_var() {
 
 # Without arguments: the hosts that say which variable holds their password
 if [ "${#hosts[@]}" -eq 0 ]; then
-  for f in "$host_vars"/*.yml; do
+  for f in "$repo_root"/ansible/inventories/*/host_vars/*.yml; do
     [ -f "$f" ] || continue
     name="$(basename "$f" .yml)"
     [ "$name" != example ] || continue
@@ -77,8 +101,11 @@ fi
 
 # The value of one variable of the .env, quotes removed (nothing if it is not there)
 env_file_value() {
-  [ -f "$env_file" ] || return 0
-  sed -n "s/^$1=//p" "$env_file" | head -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+  local f v
+  for f in "${env_files[@]}"; do
+    v="$(sed -n "s/^$1=//p" "$f" | head -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/")"
+    [ -z "$v" ] || { printf '%s' "$v"; return 0; }
+  done
 }
 
 # Sets RESTIC_PASSWORD (and the FROM one, which `restic copy` reads) for one host
@@ -100,7 +127,9 @@ load_password() {
 sftp_opts=()
 [ -z "${SSH_KEY:-}" ] || sftp_opts=(-o "sftp.args=-i $SSH_KEY")
 
+# prune_repo "<keep options>" <restic options>
 prune_repo() {
+  local keep="$1"; shift
   # shellcheck disable=SC2086
   if [ "$prune_mode" = dry ]; then
     restic "$@" forget $keep --dry-run
@@ -129,9 +158,9 @@ for host in "${hosts[@]}"; do
 
   if [ -n "$prune_mode" ]; then
     echo "retention on the server ($prune_mode)"
-    prune_repo "${sftp_opts[@]}" -r "$remote"
+    prune_repo "$keep_server" "${sftp_opts[@]}" -r "$remote"
     echo "retention on the local copy ($prune_mode)"
-    prune_repo -r "$local_repo"
+    prune_repo "$keep_local" -r "$local_repo"
   fi
 done
 echo
