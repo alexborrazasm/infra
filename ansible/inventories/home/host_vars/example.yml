@@ -21,6 +21,10 @@ ansible_host: example
 # Accept the subnet routes other nodes advertise (tailscale --accept-routes)
 # tailscale_accept_routes: false
 #
+# Source NAT for what this host forwards from the tailnet. Default: on only for an exit
+# node, which needs it; off elsewhere, so containers see the real tailnet client address
+# tailscale_snat_subnet_routes: false
+#
 # Use the tailnet DNS (MagicDNS) on the host. Turn it off on the host that runs
 # Headscale or AdGuard: it must resolve without them.
 # tailscale_accept_dns: true

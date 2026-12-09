@@ -5,11 +5,20 @@
 docker_after_tailscale: false
 
 # Keep the client IP of the tailnet traffic that reaches published ports (Caddy's
-# remote_ip, logs). Tailscale puts its forward rules before Docker's and masquerades
-# that traffic, so the containers see 172.18.0.1. Docker and tailscaled run a small
-# script after each start that puts the Tailscale rules back at the end. Harmless
-# on hosts without Tailscale.
+# remote_ip, logs). Where Tailscale does source NAT (exit nodes, subnet routers) it
+# masquerades everything it forwards from the tailnet, so the containers would see
+# the host's address. A service adds two rules in mangle POSTROUTING that take the
+# traffic to Docker's bridges out of that NAT (files/docker-tailnet-keep-source); they
+# do not depend on the order of any other rule, so restarts do not undo them. Other
+# hosts need nothing: the tailscale role turns the NAT off there.
 docker_keep_client_ip: true
+
+# Whether Tailscale does source NAT on this host. Follows the tailscale role
+# (tailscale_snat_subnet_routes: on for exit nodes and subnet routers); false on
+# hosts without Tailscale. Only set it here if you set that one by hand.
+docker_tailnet_snat: >-
+  {{ tailscale_snat_subnet_routes | default((tailscale_exit_node | default(false) | bool)
+     or (tailscale_advertise_routes | default([]) | length > 0)) }}
 
 # IPv6 support: writes /etc/docker/daemon.json with {"ip6tables": true}, so
 # Docker NATs/filters IPv6 itself and containers (Caddy) see the real IPv6 client

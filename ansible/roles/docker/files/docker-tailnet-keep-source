@@ -1,0 +1,45 @@
+#!/bin/sh
+# Keeps the address of tailnet clients for the containers on a host where Tailscale does
+# source NAT (an exit node or a subnet router).
+#
+# Tailscale marks every packet that comes in by tailscale0 and is forwarded (filter
+# FORWARD, mark 0x40000 under the mask 0xff0000) and masquerades what carries that mark
+# (nat POSTROUTING). A tailnet client that reaches a published port is forwarded to a
+# Docker bridge, so the container would see the host's address. Between those two steps
+# the packet goes through mangle POSTROUTING, which neither Tailscale nor Docker use:
+# clearing the mark there, only for packets that leave by a Docker bridge, leaves them
+# out of the masquerade. Traffic of the exit node or the subnet routes leaves by other
+# interfaces and keeps its NAT. Order does not matter, so nothing has to be re-run when
+# Docker or tailscaled restart.
+#
+#   docker-tailnet-keep-source add     add the rules (does nothing if they are there)
+#   docker-tailnet-keep-source del     remove them
+#   docker-tailnet-keep-source check   exit 1 if one is missing
+set -eu
+
+# The mark of Tailscale's subnet routes and its mask (tsconst/linuxfw.go)
+mark=0x40000
+mask=0xff0000
+
+rule() {
+  # $1 = iptables or ip6tables, $2 = -C/-A/-D, $3 = output interface
+  "$1" -w -t mangle "$2" POSTROUTING -o "$3" -m mark --mark "$mark/$mask" \
+    -j MARK --set-xmark "0x0/$mark"
+}
+
+rc=0
+for ipt in iptables ip6tables; do
+  command -v "$ipt" >/dev/null 2>&1 || continue
+  # ip6tables without the mangle table (IPv6 off): nothing to do there
+  "$ipt" -w -t mangle -S POSTROUTING >/dev/null 2>&1 || continue
+  # docker0 is the default bridge, br-+ every compose network
+  for oif in docker0 br-+; do
+    case "${1:-}" in
+      add) rule "$ipt" -C "$oif" 2>/dev/null || rule "$ipt" -A "$oif" ;;
+      del) while rule "$ipt" -C "$oif" 2>/dev/null; do rule "$ipt" -D "$oif"; done ;;
+      check) rule "$ipt" -C "$oif" 2>/dev/null || rc=1 ;;
+      *) echo "usage: $0 add|del|check" >&2; exit 2 ;;
+    esac
+  done
+done
+exit "$rc"

@@ -77,6 +77,7 @@
       - "--accept-dns={{ tailscale_accept_dns | lower }}"
       - "--advertise-exit-node={{ tailscale_exit_node | lower }}"
       - "--accept-routes={{ tailscale_accept_routes | lower }}"
+      - "--snat-subnet-routes={{ tailscale_snat_subnet_routes | bool | lower }}"
 
 - name: Read the current Tailscale preferences
   ansible.builtin.command: tailscale debug prefs
@@ -101,6 +102,17 @@
     - _ts_prefs.stdout | length > 0
     - _ts_route_all | bool != (tailscale_accept_routes | bool)
   ansible.builtin.command: "tailscale set --accept-routes={{ tailscale_accept_routes | lower }}"
+
+- name: Set the source NAT preference
+  # NoSNAT is how Tailscale stores --snat-subnet-routes=false. It applies at once:
+  # tailscaled adds or removes its MASQUERADE rule without a restart.
+  vars:
+    _ts_no_snat: "{{ (_ts_prefs.stdout | from_json).NoSNAT | default(false) }}"
+  when:
+    - _ts_prefs.rc == 0
+    - _ts_prefs.stdout | length > 0
+    - (_ts_no_snat | bool) == (tailscale_snat_subnet_routes | bool)
+  ansible.builtin.command: "tailscale set --snat-subnet-routes={{ tailscale_snat_subnet_routes | bool | lower }}"
 
 - name: Name tailnet nodes in /etc/hosts
   ansible.builtin.blockinfile:

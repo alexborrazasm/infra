@@ -120,57 +120,64 @@
   register: _docker_after_ts_removed
   when: not (docker_after_tailscale | bool)
 
-- name: Keep the client IP of the tailnet traffic (Tailscale rules after Docker's)
-  when: docker_keep_client_ip | bool
+- name: Keep the client IP of the tailnet traffic where Tailscale does source NAT
+  when: docker_keep_client_ip | bool and docker_tailnet_snat | bool
   block:
-    - name: Install the script that puts the Tailscale forward rules last
+    - name: Install the script that takes the traffic to Docker out of Tailscale's NAT
       ansible.builtin.copy:
-        src: ts-forward-last
-        dest: /usr/local/sbin/ts-forward-last
+        src: docker-tailnet-keep-source
+        dest: /usr/local/sbin/docker-tailnet-keep-source
         owner: root
         group: root
         mode: "0755"
+      register: _keep_source_script
 
-    - name: Ensure the drop-in directories exist
-      ansible.builtin.file:
-        path: "/etc/systemd/system/{{ item }}.service.d"
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
-      loop: [docker, tailscaled]
-
-    - name: Run the script after each start of Docker and tailscaled
-      # systemd-run: it waits for the rules in the background, without delaying the
-      # start. "-": a failure never stops the service
+    - name: Add its rules on every boot
+      # RemainAfterExit: active while the rules are in; stopping it removes them
       ansible.builtin.copy:
-        dest: "/etc/systemd/system/{{ item }}.service.d/ts-forward-last.conf"
+        dest: /etc/systemd/system/docker-tailnet-keep-source.service
         owner: root
         group: root
         mode: "0644"
         content: |
-          [Service]
-          ExecStartPost=-/usr/bin/systemd-run --quiet --no-block /usr/local/sbin/ts-forward-last --wait
-      loop: [docker, tailscaled]
-      register: _ts_forward_dropins
+          [Unit]
+          Description=Keep the address of tailnet clients for the containers
 
-- name: Do not reorder the Tailscale forward rules
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/usr/local/sbin/docker-tailnet-keep-source add
+          ExecStop=/usr/local/sbin/docker-tailnet-keep-source del
+
+          [Install]
+          WantedBy=multi-user.target
+      register: _keep_source_unit
+
+- name: Stop it where it is not needed (its rules go with it)
+  ansible.builtin.systemd:
+    name: docker-tailnet-keep-source.service
+    enabled: false
+    state: stopped
+  failed_when: false
+  when: not (docker_keep_client_ip | bool and docker_tailnet_snat | bool)
+
+- name: Remove its files where it is not needed
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
   loop:
-    - /etc/systemd/system/docker.service.d/ts-forward-last.conf
-    - /etc/systemd/system/tailscaled.service.d/ts-forward-last.conf
-    - /usr/local/sbin/ts-forward-last
-  register: _ts_forward_removed
-  when: not (docker_keep_client_ip | bool)
+    - /etc/systemd/system/docker-tailnet-keep-source.service
+    - /etc/systemd/system/multi-user.target.wants/docker-tailnet-keep-source.service
+    - /usr/local/sbin/docker-tailnet-keep-source
+  register: _keep_source_removed
+  when: not (docker_keep_client_ip | bool and docker_tailnet_snat | bool)
 
 - name: Reload systemd units
   ansible.builtin.systemd:
     daemon_reload: true
   when: >-
     _docker_after_ts is changed or _docker_after_ts_removed is changed
-    or _ts_forward_dropins is changed or _ts_forward_removed is changed
+    or _keep_source_unit is changed or _keep_source_removed is changed
 
 - name: Enable IPv6 in Docker (ip6tables)
   # Owns the whole file: add other daemon options here if they are ever needed.
@@ -208,10 +215,29 @@
     - _docker_service is not changed
     - not ansible_check_mode
 
-- name: Put the Tailscale forward rules last now (the drop-ins only act on the next start)
-  ansible.builtin.command: /usr/local/sbin/ts-forward-last
-  changed_when: false
-  when: docker_keep_client_ip | bool and not ansible_check_mode
+- name: Keep the client IP of the tailnet traffic now
+  when:
+    - docker_keep_client_ip | bool and docker_tailnet_snat | bool
+    - not ansible_check_mode
+  block:
+    - name: Enable and start the service that adds the rules
+      ansible.builtin.systemd:
+        name: docker-tailnet-keep-source.service
+        enabled: true
+        state: started
+
+    - name: Check its rules are in place
+      # Something may have flushed them (a firewall reload with the iptables backend)
+      ansible.builtin.command: /usr/local/sbin/docker-tailnet-keep-source check
+      register: _keep_source_check
+      changed_when: false
+      failed_when: false
+
+    - name: Put them back (or apply a new version of the script)
+      ansible.builtin.systemd:
+        name: docker-tailnet-keep-source.service
+        state: restarted
+      when: _keep_source_check.rc != 0 or _keep_source_script is changed
 
 - name: Install docker-manage (stop, start or restart every container, remembering which were on)
   ansible.builtin.copy:

@@ -27,6 +27,15 @@ tailscale_exit_node: false
 # Headscale.
 tailscale_accept_routes: false
 
+# Source NAT for what this host forwards from the tailnet (tailscale
+# --snat-subnet-routes). Tailscale masquerades every packet that comes in by tailscale0
+# and is forwarded, including the ones that go to a published Docker port, so the
+# container would see the host's address instead of the client's. Only an exit node
+# needs it (the internet has no route back to the tailnet), so by default it is on only
+# there. On an exit node with Docker, the docker role keeps the client address for the
+# containers (docker_keep_client_ip).
+tailscale_snat_subnet_routes: "{{ tailscale_exit_node | bool }}"
+
 # Interface to tune for UDP GRO forwarding (exit nodes). Defaults to the one
 # holding the default route, so it follows the provider (eth0, ens3...).
 tailscale_gro_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
